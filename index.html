@@ -989,7 +989,15 @@ class SimulatorEngine {
 
     const allPaths = [];
     const buildTree = (stateIds, consumed, remaining, depth, path) => {
-      if (depth > 20) return;
+      if (depth > 100) {
+        allPaths.push({
+          path: [...path],
+          finalStates: stateIds,
+          accepted: false,
+          truncated: true
+        });
+        return;
+      }
       if (remaining.length === 0) {
         const accepting = stateIds.filter(id => {
           const s = this.engine.getState(id);
@@ -1003,9 +1011,19 @@ class SimulatorEngine {
         return;
       }
       const ch = remaining[0];
+      let anyMove = false;
       for (const sid of stateIds) {
         const transitions = this.engine.getTransitionsFromWithSymbol(sid, ch);
-        if (transitions.length === 0) continue;
+        if (transitions.length === 0) {
+          allPaths.push({
+            path: [...path, { from: sid, to: null, symbol: ch, tid: null, stuck: true }],
+            finalStates: [sid],
+            accepted: false,
+            stuckAt: consumed + ch
+          });
+          continue;
+        }
+        anyMove = true;
         for (const t of transitions) {
           buildTree(
             [t.to],
@@ -1015,6 +1033,14 @@ class SimulatorEngine {
             [...path, { from: sid, to: t.to, symbol: ch, tid: t.id }]
           );
         }
+      }
+      if (!anyMove && stateIds.length > 0) {
+        allPaths.push({
+          path: [...path],
+          finalStates: stateIds,
+          accepted: false,
+          stuckAt: consumed
+        });
       }
     };
 
@@ -1495,6 +1521,9 @@ class InteractionHandler {
     this.isPanning = false;
     this.isDragging = false;
     this.dragStateId = null;
+    this._hasMovedDuringDrag = false;
+    this._mouseDownOnStateId = null;
+    this._mouseDownState = null;
     this.panStartX = 0;
     this.panStartY = 0;
     this.dragOffsetX = 0;
@@ -1525,6 +1554,9 @@ class InteractionHandler {
   _onMouseDown(e) {
     this.lastMouseX = e.clientX;
     this.lastMouseY = e.clientY;
+    this._mouseDownOnStateId = null;
+    this._mouseDownState = null;
+    clearTimeout(this._deselectTimeout);
 
     if (e.ctrlKey || e.button === 1) {
       this.isPanning = true;
@@ -1538,14 +1570,8 @@ class InteractionHandler {
 
     const state = this.renderer.findStateAt(e.clientX, e.clientY);
     if (state) {
-      if (this.renderer.selectedStateId && this.renderer.selectedStateId !== state.id) {
-        onTransitionCreateRequest(this.renderer.selectedStateId, state.id);
-        this.renderer.setSelectedState(null);
-        this.renderer.renderAll();
-        updateSidebar();
-        return;
-      }
-
+      this._mouseDownOnStateId = state.id;
+      this._mouseDownState = state;
       this.isDragging = true;
       this.dragStateId = state.id;
       this.dragOffsetX = state.x - this.renderer.screenToCanvas(e.clientX, e.clientY).x;
@@ -1559,10 +1585,6 @@ class InteractionHandler {
       showLabelEditor(tid, e.clientX, e.clientY);
       return;
     }
-
-    this.renderer.setSelectedState(null);
-    this.renderer.renderAll();
-    updateSidebar();
   }
 
   _onMouseMove(e) {
@@ -1582,6 +1604,7 @@ class InteractionHandler {
       const pt = this.renderer.screenToCanvas(e.clientX, e.clientY);
       this.engine.moveState(this.dragStateId, pt.x + this.dragOffsetX, pt.y + this.dragOffsetY);
       this.renderer.renderAll();
+      this._hasMovedDuringDrag = true;
       return;
     }
   }
@@ -1595,23 +1618,50 @@ class InteractionHandler {
 
     if (this.isDragging) {
       this.isDragging = false;
-      this.dragStateId = null;
       this.container.classList.remove('dragging-state');
+
+      if (!this._hasMovedDuringDrag && this.mode === 'edit') {
+        const state = this.renderer.findStateAt(e.clientX, e.clientY);
+        if (state) {
+          if (this.renderer.selectedStateId && this.renderer.selectedStateId !== state.id) {
+            onTransitionCreateRequest(this.renderer.selectedStateId, state.id);
+            this.renderer.setSelectedState(null);
+            this.renderer.renderAll();
+            updateSidebar();
+            this.dragStateId = null;
+            this._hasMovedDuringDrag = false;
+            return;
+          }
+          this.renderer.setSelectedState(state.id);
+          this.renderer.renderAll();
+          updateSidebar();
+        } else {
+          this.renderer.setSelectedState(null);
+          this.renderer.renderAll();
+          updateSidebar();
+        }
+      }
+
+      this.dragStateId = null;
+      this._hasMovedDuringDrag = false;
       return;
     }
 
-    if (this.mode !== 'edit') return;
-
-    const state = this.renderer.findStateAt(e.clientX, e.clientY);
-    if (state && !this.isDragging) {
-      this.renderer.setSelectedState(state.id);
-      this.renderer.renderAll();
-      updateSidebar();
+    if (this.mode === 'edit') {
+      const state = this.renderer.findStateAt(e.clientX, e.clientY);
+      if (!state) {
+        this._deselectTimeout = setTimeout(() => {
+          this.renderer.setSelectedState(null);
+          this.renderer.renderAll();
+          updateSidebar();
+        }, 300);
+      }
     }
   }
 
   _onDblClick(e) {
     if (this.mode !== 'edit') return;
+    clearTimeout(this._deselectTimeout);
     const state = this.renderer.findStateAt(e.clientX, e.clientY);
     if (!state) {
       const pt = this.renderer.screenToCanvas(e.clientX, e.clientY);
@@ -1925,13 +1975,20 @@ function updateSimPanel() {
       nfaTree.style.display = '';
       let treeHtml = '<div style="font-weight:600;margin-bottom:6px;color:var(--text-secondary)">NFA 路径树：</div>';
       tree.forEach((path, idx) => {
-        const cls = path.accepted ? 'accept' : 'reject';
+        let cls = path.accepted ? 'accept' : 'reject';
+        if (path.truncated) cls = 'reject';
         treeHtml += `<div class="path-branch ${cls}">`;
         if (path.path.length === 0) {
           treeHtml += `ε → {${path.finalStates.join(',')}} ${path.accepted ? '✓' : '✗'}`;
         } else {
-          const steps = path.path.map(p => `${p.from} ─"${p.symbol}"→ ${p.to}`).join(' → ');
-          treeHtml += `${steps} → {${path.finalStates.join(',')}} ${path.accepted ? '✓ 接受' : '✗ 拒绝'}`;
+          const steps = path.path.map(p => {
+            if (p.stuck) {
+              return `<span style="color:var(--error)">${p.from} ─"${p.symbol}"→ ✗ 卡住</span>`;
+            }
+            return `${p.from} ─"${p.symbol}"→ ${p.to}`;
+          }).join(' → ');
+          const stuckNote = path.stuckAt ? ` <span style="color:var(--error)">[卡住于 "${path.stuckAt}"]</span>` : '';
+          treeHtml += `${steps} → {${path.finalStates.join(',')}} ${path.accepted ? '✓ 接受' : '✗ 拒绝'}${stuckNote}`;
         }
         treeHtml += '</div>';
       });
@@ -1949,15 +2006,15 @@ function updateSimPanel() {
 function runFullSimulation() {
   const input = document.getElementById('sim-input').value;
   const errorEl = document.getElementById('sim-error');
-
-  if (!input) { errorEl.textContent = '请输入测试字符串'; errorEl.classList.add('visible'); return; }
   errorEl.classList.remove('visible');
 
-  const validation = simulator.validateInput(input);
-  if (!validation.valid) {
-    errorEl.textContent = `字符 "${validation.char}" 不在字母表中`;
-    errorEl.classList.add('visible');
-    return;
+  if (input.length > 0) {
+    const validation = simulator.validateInput(input);
+    if (!validation.valid) {
+      errorEl.textContent = `字符 "${validation.char}" 不在字母表中`;
+      errorEl.classList.add('visible');
+      return;
+    }
   }
 
   const isDFAMode = document.querySelector('#sim-panel [data-sim].active').dataset.sim === 'dfa';
@@ -1975,15 +2032,15 @@ function runFullSimulation() {
 function stepForward() {
   const input = document.getElementById('sim-input').value;
   const errorEl = document.getElementById('sim-error');
-
-  if (!input) { errorEl.textContent = '请输入测试字符串'; errorEl.classList.add('visible'); return; }
   errorEl.classList.remove('visible');
 
-  const validation = simulator.validateInput(input);
-  if (!validation.valid) {
-    errorEl.textContent = `字符 "${validation.char}" 不在字母表中`;
-    errorEl.classList.add('visible');
-    return;
+  if (input.length > 0) {
+    const validation = simulator.validateInput(input);
+    if (!validation.valid) {
+      errorEl.textContent = `字符 "${validation.char}" 不在字母表中`;
+      errorEl.classList.add('visible');
+      return;
+    }
   }
 
   if (simulator.stepIndex < 0) {
