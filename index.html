@@ -1,0 +1,2227 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>自动机可视化模拟器</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg-primary: #0f172a;
+  --bg-secondary: #1e293b;
+  --bg-tertiary: #334155;
+  --bg-canvas: #0b1120;
+  --border: #334155;
+  --text-primary: #e2e8f0;
+  --text-secondary: #94a3b8;
+  --text-muted: #64748b;
+  --accent: #38bdf8;
+  --accent-dim: #0e7490;
+  --accept: #34d399;
+  --accept-dim: #065f46;
+  --start: #f59e0b;
+  --start-dim: #92400e;
+  --error: #f43f5e;
+  --error-dim: #9f1239;
+  --node-bg: #1e293b;
+  --node-stroke: #475569;
+  --edge-color: #64748b;
+  --grid-dot: #1e293b;
+  --shadow-lg: 0 10px 40px rgba(0,0,0,0.5);
+  --radius-sm: 6px;
+  --radius: 8px;
+  --radius-lg: 12px;
+  --transition: 150ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+body {
+  font-family: 'DM Sans', sans-serif;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  user-select: none;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 16px;
+  height: 48px;
+  background: var(--bg-secondary);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+  z-index: 100;
+}
+
+.header-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.logo {
+  font-weight: 700;
+  font-size: 15px;
+  color: var(--accent);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  letter-spacing: -0.3px;
+}
+
+.logo-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: logo-pulse 2s ease-in-out infinite;
+}
+
+@keyframes logo-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.5; transform: scale(1.4); }
+}
+
+.header-center {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.header-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+  font-family: 'DM Sans', sans-serif;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all var(--transition);
+  white-space: nowrap;
+  height: 32px;
+}
+
+.btn:hover {
+  background: #475569;
+  border-color: #64748b;
+}
+
+.btn:active { transform: scale(0.97); }
+
+.btn-accent {
+  background: var(--accent-dim);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.btn-accent:hover { background: var(--accent); color: #0f172a; }
+
+.btn-accept {
+  background: var(--accept-dim);
+  border-color: var(--accept);
+  color: var(--accept);
+}
+
+.btn-accept:hover { background: var(--accept); color: #0f172a; }
+
+.btn-start {
+  background: var(--start-dim);
+  border-color: var(--start);
+  color: var(--start);
+}
+
+.btn-start:hover { background: var(--start); color: #0f172a; }
+
+.btn-danger {
+  background: transparent;
+  border-color: var(--error);
+  color: var(--error);
+}
+
+.btn-danger:hover { background: var(--error); color: #fff; }
+
+.btn-sm { padding: 4px 8px; font-size: 12px; height: 26px; }
+.btn-icon { padding: 6px; min-width: 32px; justify-content: center; }
+
+.btn-group {
+  display: flex;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+.btn-group .btn {
+  border-radius: 0;
+  border-right: none;
+}
+
+.btn-group .btn:first-child { border-radius: var(--radius-sm) 0 0 var(--radius-sm); }
+.btn-group .btn:last-child { border-radius: 0 var(--radius-sm) var(--radius-sm) 0; border-right: 1px solid var(--border); }
+
+.main-layout {
+  display: flex;
+  flex: 1;
+  overflow: hidden;
+  position: relative;
+}
+
+.sidebar {
+  width: 280px;
+  background: var(--bg-secondary);
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  overflow-y: auto;
+  z-index: 10;
+}
+
+.sidebar-section {
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.sidebar-section-title {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.8px;
+  color: var(--text-muted);
+  margin-bottom: 10px;
+}
+
+.field { margin-bottom: 10px; }
+
+.field label {
+  display: block;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  margin-bottom: 4px;
+}
+
+.field input, .field textarea {
+  width: 100%;
+  padding: 8px 10px;
+  background: var(--bg-primary);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 13px;
+  outline: none;
+  transition: border var(--transition);
+}
+
+.field input:focus, .field textarea:focus {
+  border-color: var(--accent);
+}
+
+.field textarea { resize: vertical; min-height: 48px; }
+
+.empty-state {
+  color: var(--text-muted);
+  font-size: 12px;
+  text-align: center;
+  padding: 16px 0;
+  font-style: italic;
+}
+
+.transition-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  background: var(--bg-primary);
+  border-radius: var(--radius-sm);
+  margin-bottom: 4px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 12px;
+}
+
+.transition-item .arrow { color: var(--accent); margin: 0 2px; }
+.transition-item .delete-btn {
+  margin-left: auto;
+  color: var(--error);
+  cursor: pointer;
+  font-size: 14px;
+  padding: 2px 4px;
+  border-radius: 3px;
+}
+
+.transition-item .delete-btn:hover { background: var(--error-dim); }
+
+.canvas-container {
+  flex: 1;
+  position: relative;
+  background: var(--bg-canvas);
+  overflow: hidden;
+  cursor: crosshair;
+}
+
+.canvas-container.panning { cursor: grabbing; }
+.canvas-container.dragging-state { cursor: grabbing; }
+.canvas-container.connecting { cursor: pointer; }
+
+svg#main-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.simulation-panel {
+  width: 320px;
+  background: var(--bg-secondary);
+  border-left: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  z-index: 10;
+  overflow-y: auto;
+}
+
+.sim-header {
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.sim-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.sim-mode-badge {
+  font-size: 10px;
+  padding: 2px 8px;
+  border-radius: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.sim-mode-badge.dfa { background: var(--accent-dim); color: var(--accent); }
+.sim-mode-badge.nfa { background: var(--start-dim); color: var(--start); }
+
+.sim-body {
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sim-input-row {
+  display: flex;
+  gap: 6px;
+}
+
+.sim-input-row input {
+  flex: 1;
+  padding: 8px 10px;
+  background: var(--bg-primary);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 14px;
+  outline: none;
+}
+
+.sim-input-row input:focus { border-color: var(--accent); }
+.sim-input-row input.error { border-color: var(--error); }
+
+.sim-controls {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.sim-log {
+  margin-top: 6px;
+  padding: 10px;
+  background: var(--bg-primary);
+  border-radius: var(--radius-sm);
+  min-height: 60px;
+  max-height: 200px;
+  overflow-y: auto;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+
+.sim-log .log-step { padding: 2px 0; }
+.sim-log .log-current { color: var(--accent); font-weight: 600; }
+.sim-log .log-accept { color: var(--accept); font-weight: 600; }
+.sim-log .log-reject { color: var(--error); font-weight: 600; }
+
+.sim-result {
+  padding: 10px 14px;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.sim-result.accepted { background: var(--accept-dim); color: var(--accept); }
+.sim-result.rejected { background: var(--error-dim); color: var(--error); }
+.sim-result.pending { background: var(--bg-tertiary); color: var(--text-muted); }
+
+.nfa-tree {
+  margin-top: 6px;
+  padding: 8px;
+  background: var(--bg-primary);
+  border-radius: var(--radius-sm);
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  max-height: 250px;
+  overflow-y: auto;
+}
+
+.nfa-tree pre { color: var(--text-secondary); white-space: pre; margin: 0; }
+
+.error-msg {
+  color: var(--error);
+  font-size: 11px;
+  margin-top: -6px;
+  display: none;
+}
+
+.error-msg.visible { display: block; }
+
+.modal-overlay {
+  position: fixed;
+  top: 0; left: 0; right: 0; bottom: 0;
+  background: rgba(0,0,0,0.7);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+  animation: fadeIn 0.15s ease;
+}
+
+@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+
+.modal {
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  width: 560px;
+  max-height: 80vh;
+  display: flex;
+  flex-direction: column;
+  box-shadow: var(--shadow-lg);
+  animation: slideUp 0.2s ease;
+}
+
+@keyframes slideUp { from { transform: translateY(20px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+
+.modal-header {
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.modal-header h3 {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.modal-close {
+  background: none;
+  border: none;
+  color: var(--text-muted);
+  font-size: 20px;
+  cursor: pointer;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+}
+
+.modal-close:hover { color: var(--text-primary); background: var(--bg-tertiary); }
+
+.modal-body {
+  padding: 20px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.preset-card {
+  padding: 14px 16px;
+  background: var(--bg-primary);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  cursor: pointer;
+  transition: all var(--transition);
+}
+
+.preset-card:hover {
+  border-color: var(--accent);
+  background: rgba(56,189,248,0.05);
+}
+
+.preset-card h4 {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--accent);
+  margin-bottom: 4px;
+}
+
+.preset-card p {
+  font-size: 12px;
+  color: var(--text-secondary);
+  line-height: 1.4;
+}
+
+.alphabet-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.alphabet-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.alphabet-tag {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  background: var(--bg-tertiary);
+  border-radius: 14px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 13px;
+}
+
+.alphabet-tag .remove-tag {
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 1;
+}
+
+.alphabet-tag .remove-tag:hover { color: var(--error); }
+
+.alphabet-input-row {
+  display: flex;
+  gap: 6px;
+}
+
+.alphabet-input-row input {
+  flex: 1;
+  padding: 8px 10px;
+  background: var(--bg-primary);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 13px;
+  outline: none;
+}
+
+.alphabet-input-row input:focus { border-color: var(--accent); }
+
+.tooltip {
+  position: fixed;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  color: var(--text-secondary);
+  pointer-events: none;
+  z-index: 500;
+  box-shadow: var(--shadow-lg);
+  display: none;
+}
+
+@keyframes pulse {
+  0%, 100% { r: 32; opacity: 1; }
+  50% { r: 38; opacity: 0.6; }
+}
+
+@keyframes flowDash {
+  to { stroke-dashoffset: -20; }
+}
+
+.edge-highlight {
+  stroke-dasharray: 8 4;
+  animation: flowDash 0.6s linear infinite;
+}
+
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--bg-tertiary); border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: #475569; }
+
+.label-editor {
+  position: fixed;
+  background: var(--bg-secondary);
+  border: 2px solid var(--accent);
+  border-radius: var(--radius);
+  padding: 6px;
+  z-index: 600;
+  display: none;
+  box-shadow: var(--shadow-lg);
+}
+
+.label-editor input {
+  width: 80px;
+  padding: 6px 8px;
+  background: var(--bg-primary);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 14px;
+  outline: none;
+  text-align: center;
+}
+
+.speed-slider {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.speed-slider input[type="range"] {
+  flex: 1;
+  accent-color: var(--accent);
+  height: 4px;
+}
+
+.path-branch {
+  padding: 3px 0;
+  border-left: 1px solid var(--border);
+  margin-left: 8px;
+  padding-left: 10px;
+}
+
+.path-branch.accept { border-left-color: var(--accept); color: var(--accept); }
+.path-branch.reject { border-left-color: var(--error); color: var(--error); }
+.path-branch.active { border-left-color: var(--accent); color: var(--accent); }
+
+.selected-state { stroke: var(--accent) !important; stroke-width: 3px !important; }
+
+svg text {
+  user-select: none;
+  -webkit-user-select: none;
+}
+</style>
+</head>
+<body>
+
+<header class="header">
+  <div class="header-left">
+    <div class="logo">
+      <div class="logo-dot"></div>
+      自动机模拟器
+    </div>
+  </div>
+  <div class="header-center">
+    <div class="btn-group" id="mode-toggle">
+      <button class="btn btn-accent active" data-mode="edit">编辑模式</button>
+      <button class="btn" data-mode="simulate">模拟模式</button>
+    </div>
+  </div>
+  <div class="header-right">
+    <button class="btn btn-icon" id="btn-new" title="新建">+</button>
+    <button class="btn" id="btn-load">加载</button>
+    <button class="btn" id="btn-save">保存</button>
+    <button class="btn" id="btn-presets">预设示例</button>
+    <button class="btn" id="btn-alphabet">字母表</button>
+  </div>
+</header>
+
+<div class="main-layout">
+  <div class="sidebar" id="sidebar">
+    <div class="sidebar-section">
+      <div class="sidebar-section-title">自动机信息</div>
+      <div class="field">
+        <label>名称</label>
+        <input type="text" id="automaton-name" value="未命名自动机" placeholder="输入名称">
+      </div>
+    </div>
+
+    <div class="sidebar-section" id="state-props" style="display:none;">
+      <div class="sidebar-section-title">状态属性</div>
+      <div class="field">
+        <label>状态 ID</label>
+        <input type="text" id="selected-state-id" readonly>
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        <button class="btn btn-start btn-sm" id="btn-set-start">设起始状态</button>
+        <button class="btn btn-accept btn-sm" id="btn-toggle-accept">切换接受状态</button>
+      </div>
+      <button class="btn btn-danger btn-sm" id="btn-delete-state" style="margin-top:6px;width:100%;">删除状态</button>
+    </div>
+
+    <div class="sidebar-section" id="transitions-panel" style="display:none;">
+      <div class="sidebar-section-title">转移关系</div>
+      <div id="transitions-list">
+        <div class="empty-state">选择一个状态以查看转移关系</div>
+      </div>
+    </div>
+
+    <div class="sidebar-section">
+      <div class="sidebar-section-title">操作提示</div>
+      <div style="font-size:11px;color:var(--text-muted);line-height:1.7;">
+        <div>双击画布 → 创建新状态</div>
+        <div>选中状态 → 再选另一状态 → 创建转移</div>
+        <div>拖拽状态 → 移动位置</div>
+        <div>点击边标签 → 编辑转移字符</div>
+        <div>Ctrl+滚动 → 缩放画布</div>
+        <div>Ctrl+拖拽 → 平移画布</div>
+        <div>Delete 键 → 删除选中元素</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="canvas-container" id="canvas-container">
+    <svg id="main-canvas"></svg>
+  </div>
+
+  <div class="simulation-panel" id="sim-panel">
+    <div class="sim-header">
+      <span class="sim-title">模拟控制</span>
+      <span class="sim-mode-badge dfa" id="sim-badge">DFA</span>
+    </div>
+    <div class="sim-body">
+      <div class="field">
+        <label>模拟模式</label>
+        <div class="btn-group" style="width:100%;">
+          <button class="btn btn-sm active" data-sim="dfa" style="flex:1;">DFA</button>
+          <button class="btn btn-sm" data-sim="nfa" style="flex:1;">NFA</button>
+        </div>
+      </div>
+
+      <div class="sim-input-row">
+        <input type="text" id="sim-input" placeholder="输入测试字符串..." value="010">
+      </div>
+      <div class="error-msg" id="sim-error"></div>
+
+      <div class="sim-controls">
+        <button class="btn btn-accent btn-sm" id="btn-sim-start">▶ 开始</button>
+        <button class="btn btn-sm" id="btn-sim-step">⏭ 单步</button>
+        <button class="btn btn-sm" id="btn-sim-back">⏮ 后退</button>
+        <button class="btn btn-sm" id="btn-sim-reset">↺ 重置</button>
+      </div>
+
+      <div class="speed-slider">
+        <span>速度</span>
+        <input type="range" id="sim-speed" min="1" max="10" value="5">
+        <span>快</span>
+      </div>
+
+      <div class="sim-result pending" id="sim-result">等待输入...</div>
+
+      <div class="sim-log" id="sim-log"></div>
+
+      <div class="nfa-tree" id="nfa-tree" style="display:none;"></div>
+    </div>
+  </div>
+</div>
+
+<div class="label-editor" id="label-editor">
+  <input type="text" id="label-input" maxlength="1" placeholder="字符">
+</div>
+
+<div id="modal-container"></div>
+
+<script>
+class AutomatonEngine {
+  constructor() {
+    this.states = [];
+    this.transitions = [];
+    this.initialStateId = null;
+    this.alphabet = ['0', '1'];
+    this.name = '未命名自动机';
+    this._listeners = [];
+  }
+
+  subscribe(fn) {
+    this._listeners.push(fn);
+    return () => {
+      this._listeners = this._listeners.filter(l => l !== fn);
+    };
+  }
+
+  _emit() {
+    this._listeners.forEach(fn => fn());
+  }
+
+  addState(x, y) {
+    let num = 0;
+    while (this.states.find(s => s.id === `q${num}`)) num++;
+    const state = { id: `q${num}`, x, y, isAccept: false };
+    this.states.push(state);
+    if (this.states.length === 1) {
+      this.initialStateId = state.id;
+      state.isAccept = true;
+    }
+    this._emit();
+    return state;
+  }
+
+  removeState(id) {
+    this.states = this.states.filter(s => s.id !== id);
+    this.transitions = this.transitions.filter(t => t.from !== id && t.to !== id);
+    if (this.initialStateId === id) {
+      this.initialStateId = this.states.length > 0 ? this.states[0].id : null;
+    }
+    this._emit();
+  }
+
+  moveState(id, x, y) {
+    const state = this.states.find(s => s.id === id);
+    if (state) { state.x = x; state.y = y; }
+    this._emit();
+  }
+
+  setInitialState(id) {
+    this.initialStateId = id;
+    this._emit();
+  }
+
+  toggleAcceptState(id) {
+    const state = this.states.find(s => s.id === id);
+    if (state) { state.isAccept = !state.isAccept; }
+    this._emit();
+  }
+
+  addTransition(fromId, toId, symbol) {
+    const existing = this.transitions.find(t => t.from === fromId && t.to === toId && t.symbol === symbol);
+    if (existing) return null;
+    let num = 0;
+    while (this.transitions.find(t => t.id === `t${num}`)) num++;
+    const transition = { id: `t${num}`, from: fromId, to: toId, symbol };
+    this.transitions.push(transition);
+    this._emit();
+    return transition;
+  }
+
+  removeTransition(id) {
+    this.transitions = this.transitions.filter(t => t.id !== id);
+    this._emit();
+  }
+
+  updateTransitionSymbol(id, symbol) {
+    const t = this.transitions.find(t => t.id === id);
+    if (t) { t.symbol = symbol; }
+    this._emit();
+  }
+
+  setAlphabet(symbols) {
+    this.alphabet = symbols;
+    this._emit();
+  }
+
+  getState(id) {
+    return this.states.find(s => s.id === id);
+  }
+
+  getTransitionsFrom(stateId) {
+    return this.transitions.filter(t => t.from === stateId);
+  }
+
+  getTransitionsFromWithSymbol(stateId, symbol) {
+    return this.transitions.filter(t => t.from === stateId && t.symbol === symbol);
+  }
+
+  getTransitionsForState(stateId) {
+    return this.transitions.filter(t => t.from === stateId || t.to === stateId);
+  }
+
+  exportJSON() {
+    return JSON.stringify({
+      name: this.name,
+      alphabet: [...this.alphabet],
+      states: this.states.map(s => ({ id: s.id, x: s.x, y: s.y, isAccept: s.isAccept })),
+      transitions: this.transitions.map(t => ({ id: t.id, from: t.from, to: t.to, symbol: t.symbol })),
+      initialState: this.initialStateId
+    }, null, 2);
+  }
+
+  importJSON(jsonStr) {
+    const data = JSON.parse(jsonStr);
+    this.name = data.name || '未命名自动机';
+    this.alphabet = data.alphabet || ['0', '1'];
+    this.states = data.states.map(s => ({ id: s.id, x: s.x, y: s.y, isAccept: s.isAccept }));
+    this.transitions = data.transitions.map(t => ({ id: t.id, from: t.from, to: t.to, symbol: t.symbol }));
+    this.initialStateId = data.initialState || (this.states.length > 0 ? this.states[0].id : null);
+    this._emit();
+  }
+
+  clear() {
+    this.states = [];
+    this.transitions = [];
+    this.initialStateId = null;
+    this.alphabet = ['0', '1'];
+    this.name = '未命名自动机';
+    this._emit();
+  }
+
+  isDFA() {
+    const stateIds = this.states.map(s => s.id);
+    for (const sid of stateIds) {
+      for (const sym of this.alphabet) {
+        const ts = this.getTransitionsFromWithSymbol(sid, sym);
+        if (ts.length > 1) return false;
+      }
+    }
+    return true;
+  }
+}
+
+class SimulatorEngine {
+  constructor(engine) {
+    this.engine = engine;
+    this.reset();
+  }
+
+  reset() {
+    this.stepIndex = -1;
+    this.stepHistory = [];
+    this._nfaTree = null;
+    this.isComplete = false;
+    this.result = 'pending';
+  }
+
+  validateInput(input) {
+    for (const ch of input) {
+      if (!this.engine.alphabet.includes(ch)) {
+        return { valid: false, char: ch };
+      }
+    }
+    return { valid: true };
+  }
+
+  simulateDFA(input) {
+    this.reset();
+    if (!this.engine.initialStateId) {
+      this.isComplete = true;
+      this.result = 'rejected';
+      return;
+    }
+    let currentId = this.engine.initialStateId;
+    this.stepHistory.push({
+      step: 0,
+      states: [currentId],
+      consumed: '',
+      remaining: input,
+      description: `起始状态: ${currentId}`
+    });
+    for (let i = 0; i < input.length; i++) {
+      const ch = input[i];
+      const transitions = this.engine.getTransitionsFromWithSymbol(currentId, ch);
+      if (transitions.length === 0) {
+        this.stepHistory.push({
+          step: i + 1,
+          states: [],
+          consumed: input.substring(0, i + 1),
+          remaining: input.substring(i + 1),
+          description: `读取 "${ch}"：从 ${currentId} 无可用转移 → 卡住`
+        });
+        this.isComplete = true;
+        this.result = 'rejected';
+        return;
+      }
+      currentId = transitions[0].to;
+      const accState = this.engine.getState(currentId);
+      const isAccept = accState && accState.isAccept;
+      this.stepHistory.push({
+        step: i + 1,
+        states: [currentId],
+        consumed: input.substring(0, i + 1),
+        remaining: input.substring(i + 1),
+        description: `读取 "${ch}"：${transitions[0].from} → ${currentId}${isAccept ? ' (接受状态)' : ''}`,
+        transitionId: transitions[0].id
+      });
+    }
+    this.isComplete = true;
+    const finalState = this.engine.getState(currentId);
+    this.result = (finalState && finalState.isAccept) ? 'accepted' : 'rejected';
+  }
+
+  simulateNFA(input) {
+    this.reset();
+    if (!this.engine.initialStateId) {
+      this.isComplete = true;
+      this.result = 'rejected';
+      return;
+    }
+
+    let currentStateIds = [this.engine.initialStateId];
+    this.stepHistory.push({
+      step: 0,
+      states: [...currentStateIds],
+      consumed: '',
+      remaining: input,
+      description: `起始状态集: {${currentStateIds.join(', ')}}`
+    });
+
+    const allPaths = [];
+    const buildTree = (stateIds, consumed, remaining, depth, path) => {
+      if (depth > 20) return;
+      if (remaining.length === 0) {
+        const accepting = stateIds.filter(id => {
+          const s = this.engine.getState(id);
+          return s && s.isAccept;
+        });
+        allPaths.push({
+          path: [...path],
+          finalStates: stateIds,
+          accepted: accepting.length > 0
+        });
+        return;
+      }
+      const ch = remaining[0];
+      for (const sid of stateIds) {
+        const transitions = this.engine.getTransitionsFromWithSymbol(sid, ch);
+        if (transitions.length === 0) continue;
+        for (const t of transitions) {
+          buildTree(
+            [t.to],
+            consumed + ch,
+            remaining.substring(1),
+            depth + 1,
+            [...path, { from: sid, to: t.to, symbol: ch, tid: t.id }]
+          );
+        }
+      }
+    };
+
+    buildTree(currentStateIds, '', input, 0, []);
+
+    this._nfaTree = allPaths;
+    const anyAccepted = allPaths.some(p => p.accepted);
+
+    for (let i = 0; i < input.length; i++) {
+      const ch = input[i];
+      const nextStates = new Set();
+      const usedTransitions = new Set();
+      for (const sid of currentStateIds) {
+        const transitions = this.engine.getTransitionsFromWithSymbol(sid, ch);
+        for (const t of transitions) {
+          nextStates.add(t.to);
+          usedTransitions.add(t.id);
+        }
+      }
+      if (nextStates.size === 0) {
+        this.stepHistory.push({
+          step: i + 1,
+          states: [],
+          consumed: input.substring(0, i + 1),
+          remaining: input.substring(i + 1),
+          description: `读取 "${ch}"：无可用转移 → 卡住`
+        });
+        this.isComplete = true;
+        this.result = 'rejected';
+        return;
+      }
+      const statesArr = [...nextStates];
+      const acceptingDesc = statesArr.filter(id => {
+        const s = this.engine.getState(id);
+        return s && s.isAccept;
+      });
+      this.stepHistory.push({
+        step: i + 1,
+        states: statesArr,
+        consumed: input.substring(0, i + 1),
+        remaining: input.substring(i + 1),
+        description: `读取 "${ch}"：当前状态集 {${statesArr.join(', ')}}${acceptingDesc.length > 0 ? ' (含接受状态)' : ''}`,
+        transitionIds: [...usedTransitions]
+      });
+      currentStateIds = statesArr;
+    }
+
+    this.isComplete = true;
+    this.result = anyAccepted ? 'accepted' : 'rejected';
+  }
+
+  stepForward() {
+    if (this.stepIndex + 1 < this.stepHistory.length) {
+      this.stepIndex++;
+    }
+    if (this.stepIndex + 1 >= this.stepHistory.length && this.isComplete) {
+    }
+  }
+
+  stepBackward() {
+    if (this.stepIndex > -1) {
+      this.stepIndex--;
+    }
+  }
+
+  getCurrentStep() {
+    if (this.stepIndex < 0) return null;
+    return this.stepHistory[this.stepIndex];
+  }
+
+  getNfaTree() {
+    return this._nfaTree;
+  }
+}
+
+class CanvasRenderer {
+  constructor(svgEl, engine) {
+    this.svg = svgEl;
+    this.engine = engine;
+    this.scale = 1;
+    this.panX = 0;
+    this.panY = 0;
+    this.highlightedStateIds = new Set();
+    this.highlightedTransitionIds = new Set();
+    this.selectedStateId = null;
+
+    this._defs = this._createSVGElement('defs');
+    this.svg.appendChild(this._defs);
+    this._createArrowMarker();
+    this._createStartArrowMarker();
+
+    this.gridGroup = this._createSVGElement('g');
+    this.svg.appendChild(this.gridGroup);
+
+    this.rootGroup = this._createSVGElement('g');
+    this.svg.appendChild(this.rootGroup);
+
+    this.edgeGroup = this._createSVGElement('g');
+    this.rootGroup.appendChild(this.edgeGroup);
+
+    this.stateGroup = this._createSVGElement('g');
+    this.rootGroup.appendChild(this.stateGroup);
+
+    this.highlightGroup = this._createSVGElement('g');
+    this.rootGroup.appendChild(this.highlightGroup);
+
+    this.startArrowGroup = this._createSVGElement('g');
+    this.rootGroup.appendChild(this.startArrowGroup);
+
+    this._renderGrid();
+  }
+
+  _createSVGElement(tag) {
+    return document.createElementNS('http://www.w3.org/2000/svg', tag);
+  }
+
+  _createArrowMarker() {
+    const marker = this._createSVGElement('marker');
+    marker.setAttribute('id', 'arrowhead');
+    marker.setAttribute('markerWidth', '12');
+    marker.setAttribute('markerHeight', '8');
+    marker.setAttribute('refX', '12');
+    marker.setAttribute('refY', '4');
+    marker.setAttribute('orient', 'auto');
+    const polygon = this._createSVGElement('polygon');
+    polygon.setAttribute('points', '0 0, 12 4, 0 8');
+    polygon.setAttribute('fill', '#64748b');
+    marker.appendChild(polygon);
+    this._defs.appendChild(marker);
+  }
+
+  _createStartArrowMarker() {
+    const marker = this._createSVGElement('marker');
+    marker.setAttribute('id', 'startarrow');
+    marker.setAttribute('markerWidth', '12');
+    marker.setAttribute('markerHeight', '8');
+    marker.setAttribute('refX', '12');
+    marker.setAttribute('refY', '4');
+    marker.setAttribute('orient', 'auto');
+    const polygon = this._createSVGElement('polygon');
+    polygon.setAttribute('points', '0 0, 12 4, 0 8');
+    polygon.setAttribute('fill', '#f59e0b');
+    marker.appendChild(polygon);
+    this._defs.appendChild(marker);
+  }
+
+  _renderGrid() {
+    this.gridGroup.innerHTML = '';
+    const w = this.svg.clientWidth || 2000;
+    const h = this.svg.clientHeight || 2000;
+    const spacing = 40;
+
+    for (let x = 0; x < w; x += spacing) {
+      for (let y = 0; y < h; y += spacing) {
+        const dot = this._createSVGElement('circle');
+        dot.setAttribute('cx', x);
+        dot.setAttribute('cy', y);
+        dot.setAttribute('r', '1');
+        dot.setAttribute('fill', '#1e293b');
+        this.gridGroup.appendChild(dot);
+      }
+    }
+  }
+
+  _getEdgeCurve(from, to) {
+    const dx = to.x - from.x;
+    const dy = to.y - from.y;
+    const dist = Math.sqrt(dx * dx + dy * dy);
+
+    if (from.id === to.id) {
+      return {
+        type: 'self',
+        d: '',
+        labelX: from.x,
+        labelY: from.y - 55
+      };
+    }
+
+    const hasReverse = this.engine.transitions.some(t => t.from === to.id && t.to === from.id);
+
+    if (hasReverse) {
+      const mx = (from.x + to.x) / 2;
+      const my = (from.y + to.y) / 2;
+      const offsetX = (-dy / dist) * 30;
+      const offsetY = (dx / dist) * 30;
+
+      const cx = mx + offsetX;
+      const cy = my + offsetY;
+
+      return {
+        type: 'curve',
+        d: `M ${from.x} ${from.y} Q ${cx} ${cy} ${to.x} ${to.y}`,
+        labelX: cx,
+        labelY: cy - 8
+      };
+    }
+
+    const nx = dx / dist;
+    const ny = dy / dist;
+    const startX = from.x + nx * 32;
+    const startY = from.y + ny * 32;
+    const endX = to.x - nx * 32;
+    const endY = to.y - ny * 32;
+
+    return {
+      type: 'line',
+      d: `M ${startX} ${startY} L ${endX} ${endY}`,
+      labelX: (from.x + to.x) / 2,
+      labelY: (from.y + to.y) / 2 - 10
+    };
+  }
+
+  _drawSelfLoop(state, transition) {
+    const g = this._createSVGElement('g');
+    const cx = state.x;
+    const cy = state.y - 45;
+    const r = 14;
+
+    const path = this._createSVGElement('path');
+    path.setAttribute('d', `M ${cx - r} ${cy} A ${r} ${r} 0 1 1 ${cx + r} ${cy} A ${r} ${r} 0 0 1 ${cx - r} ${cy}`);
+    path.setAttribute('fill', 'none');
+    path.setAttribute('stroke', '#64748b');
+    path.setAttribute('stroke-width', '2');
+    path.setAttribute('marker-end', 'url(#arrowhead)');
+    path.setAttribute('class', 'edge-path');
+    path.dataset.transitionId = transition.id;
+    g.appendChild(path);
+
+    const text = this._createSVGElement('text');
+    text.setAttribute('x', cx);
+    text.setAttribute('y', cy - 18);
+    text.setAttribute('text-anchor', 'middle');
+    text.setAttribute('fill', '#e2e8f0');
+    text.setAttribute('font-family', 'JetBrains Mono, monospace');
+    text.setAttribute('font-size', '13');
+    text.setAttribute('font-weight', '500');
+    text.textContent = transition.symbol;
+    text.style.cursor = 'pointer';
+    text.dataset.transitionId = transition.id;
+    g.appendChild(text);
+
+    this.edgeGroup.appendChild(g);
+  }
+
+  renderAll() {
+    this.rootGroup.setAttribute('transform', `translate(${this.panX}, ${this.panY}) scale(${this.scale})`);
+    this._renderGrid();
+    this.edgeGroup.innerHTML = '';
+    this.stateGroup.innerHTML = '';
+    this.highlightGroup.innerHTML = '';
+    this.startArrowGroup.innerHTML = '';
+
+    for (const t of this.engine.transitions) {
+      const from = this.engine.getState(t.from);
+      const to = this.engine.getState(t.to);
+      if (!from || !to) continue;
+
+      if (from.id === to.id) {
+        this._drawSelfLoop(from, t);
+        continue;
+      }
+
+      const curve = this._getEdgeCurve(from, to);
+      const g = this._createSVGElement('g');
+
+      const path = this._createSVGElement('path');
+      path.setAttribute('d', curve.d);
+      path.setAttribute('fill', 'none');
+      path.setAttribute('stroke', '#64748b');
+      path.setAttribute('stroke-width', '2');
+      if (curve.type !== 'self') {
+        path.setAttribute('marker-end', 'url(#arrowhead)');
+      }
+      path.setAttribute('class', 'edge-path');
+      path.dataset.transitionId = t.id;
+      g.appendChild(path);
+
+      const text = this._createSVGElement('text');
+      text.setAttribute('x', curve.labelX);
+      text.setAttribute('y', curve.labelY);
+      text.setAttribute('text-anchor', 'middle');
+      text.setAttribute('fill', '#e2e8f0');
+      text.setAttribute('font-family', 'JetBrains Mono, monospace');
+      text.setAttribute('font-size', '13');
+      text.setAttribute('font-weight', '500');
+      text.textContent = t.symbol;
+      text.style.cursor = 'pointer';
+      text.dataset.transitionId = t.id;
+      g.appendChild(text);
+
+      this.edgeGroup.appendChild(g);
+    }
+
+    for (const state of this.engine.states) {
+      const g = this._createSVGElement('g');
+      g.dataset.stateId = state.id;
+      g.style.cursor = 'pointer';
+
+      if (state.isAccept) {
+        const outer = this._createSVGElement('circle');
+        outer.setAttribute('cx', state.x);
+        outer.setAttribute('cy', state.y);
+        outer.setAttribute('r', '32');
+        outer.setAttribute('fill', 'none');
+        outer.setAttribute('stroke', '#34d399');
+        outer.setAttribute('stroke-width', '3');
+        g.appendChild(outer);
+
+        const inner = this._createSVGElement('circle');
+        inner.setAttribute('cx', state.x);
+        inner.setAttribute('cy', state.y);
+        inner.setAttribute('r', '26');
+        inner.setAttribute('fill', '#1e293b');
+        inner.setAttribute('stroke', '#34d399');
+        inner.setAttribute('stroke-width', '2');
+        g.appendChild(inner);
+      } else {
+        const circle = this._createSVGElement('circle');
+        circle.setAttribute('cx', state.x);
+        circle.setAttribute('cy', state.y);
+        circle.setAttribute('r', '30');
+        circle.setAttribute('fill', '#1e293b');
+        circle.setAttribute('stroke', '#475569');
+        circle.setAttribute('stroke-width', '2');
+        g.appendChild(circle);
+      }
+
+      const label = this._createSVGElement('text');
+      label.setAttribute('x', state.x);
+      label.setAttribute('y', state.y + 1);
+      label.setAttribute('text-anchor', 'middle');
+      label.setAttribute('dominant-baseline', 'central');
+      label.setAttribute('fill', state.isAccept ? '#34d399' : '#e2e8f0');
+      label.setAttribute('font-family', 'DM Sans, sans-serif');
+      label.setAttribute('font-size', '14');
+      label.setAttribute('font-weight', '600');
+      label.setAttribute('pointer-events', 'none');
+      label.textContent = state.id;
+      g.appendChild(label);
+
+      if (this.highlightedStateIds.has(state.id)) {
+        const hl = this._createSVGElement('circle');
+        hl.setAttribute('cx', state.x);
+        hl.setAttribute('cy', state.y);
+        hl.setAttribute('r', '32');
+        hl.setAttribute('fill', 'none');
+        hl.setAttribute('stroke', '#38bdf8');
+        hl.setAttribute('stroke-width', '3');
+        g.appendChild(hl);
+
+        const pulse = this._createSVGElement('circle');
+        pulse.setAttribute('cx', state.x);
+        pulse.setAttribute('cy', state.y);
+        pulse.setAttribute('r', '32');
+        pulse.setAttribute('fill', 'none');
+        pulse.setAttribute('stroke', '#38bdf8');
+        pulse.setAttribute('stroke-width', '3');
+        pulse.setAttribute('opacity', '0.5');
+        const anim = this._createSVGElement('animate');
+        anim.setAttribute('attributeName', 'r');
+        anim.setAttribute('from', '32');
+        anim.setAttribute('to', '42');
+        anim.setAttribute('dur', '1s');
+        anim.setAttribute('repeatCount', 'indefinite');
+        pulse.appendChild(anim);
+        const animOp = this._createSVGElement('animate');
+        animOp.setAttribute('attributeName', 'opacity');
+        animOp.setAttribute('from', '0.6');
+        animOp.setAttribute('to', '0');
+        animOp.setAttribute('dur', '1s');
+        animOp.setAttribute('repeatCount', 'indefinite');
+        pulse.appendChild(animOp);
+        g.appendChild(pulse);
+      }
+
+      if (this.selectedStateId === state.id) {
+        const sel = this._createSVGElement('circle');
+        sel.setAttribute('cx', state.x);
+        sel.setAttribute('cy', state.y);
+        sel.setAttribute('r', '34');
+        sel.setAttribute('fill', 'none');
+        sel.setAttribute('stroke', '#38bdf8');
+        sel.setAttribute('stroke-width', '3');
+        sel.setAttribute('stroke-dasharray', '6 3');
+        sel.setAttribute('class', 'selected-state');
+        g.appendChild(sel);
+      }
+
+      this.stateGroup.appendChild(g);
+    }
+
+    if (this.engine.initialStateId) {
+      const state = this.engine.getState(this.engine.initialStateId);
+      if (state) {
+        const arrowX = state.x - 55;
+        const arrowY = state.y;
+        const line = this._createSVGElement('line');
+        line.setAttribute('x1', arrowX);
+        line.setAttribute('y1', arrowY);
+        line.setAttribute('x2', state.x - 32);
+        line.setAttribute('y2', arrowY);
+        line.setAttribute('stroke', '#f59e0b');
+        line.setAttribute('stroke-width', '2.5');
+        line.setAttribute('marker-end', 'url(#startarrow)');
+        this.startArrowGroup.appendChild(line);
+      }
+    }
+  }
+
+  setHighlights(stateIds, transitionIds) {
+    this.highlightedStateIds = new Set(stateIds);
+    this.highlightedTransitionIds = new Set(transitionIds);
+  }
+
+  clearHighlights() {
+    this.highlightedStateIds.clear();
+    this.highlightedTransitionIds.clear();
+  }
+
+  setSelectedState(id) {
+    this.selectedStateId = id;
+  }
+
+  screenToCanvas(sx, sy) {
+    const rect = this.svg.getBoundingClientRect();
+    return {
+      x: (sx - rect.left - this.panX) / this.scale,
+      y: (sy - rect.top - this.panY) / this.scale
+    };
+  }
+
+  findStateAt(sx, sy) {
+    const pt = this.screenToCanvas(sx, sy);
+    for (let i = this.engine.states.length - 1; i >= 0; i--) {
+      const s = this.engine.states[i];
+      const dx = s.x - pt.x;
+      const dy = s.y - pt.y;
+      if (Math.sqrt(dx * dx + dy * dy) <= 34) return s;
+    }
+    return null;
+  }
+
+  findTransitionAt(sx, sy) {
+    const rect = this.svg.getBoundingClientRect();
+    const x = sx - rect.left;
+    const y = sy - rect.top;
+    const elements = document.elementsFromPoint(sx, sy);
+    for (const el of elements) {
+      if (el.dataset && el.dataset.transitionId) {
+        return el.dataset.transitionId;
+      }
+    }
+    return null;
+  }
+
+  zoom(delta, centerX, centerY) {
+    const factor = delta > 0 ? 0.9 : 1.1;
+    const newScale = this.scale * factor;
+    if (newScale < 0.3 || newScale > 3) return;
+
+    const rect = this.svg.getBoundingClientRect();
+    const cx = centerX - rect.left;
+    const cy = centerY - rect.top;
+
+    this.panX = cx - (cx - this.panX) * factor;
+    this.panY = cy - (cy - this.panY) * factor;
+    this.scale = newScale;
+  }
+}
+
+class InteractionHandler {
+  constructor(container, svg, renderer, engine) {
+    this.container = container;
+    this.svg = svg;
+    this.renderer = renderer;
+    this.engine = engine;
+
+    this.isPanning = false;
+    this.isDragging = false;
+    this.dragStateId = null;
+    this.panStartX = 0;
+    this.panStartY = 0;
+    this.dragOffsetX = 0;
+    this.dragOffsetY = 0;
+    this.lastMouseX = 0;
+    this.lastMouseY = 0;
+    this.mode = 'edit';
+
+    this._onMouseDown = this._onMouseDown.bind(this);
+    this._onMouseMove = this._onMouseMove.bind(this);
+    this._onMouseUp = this._onMouseUp.bind(this);
+    this._onDblClick = this._onDblClick.bind(this);
+    this._onWheel = this._onWheel.bind(this);
+    this._onKeyDown = this._onKeyDown.bind(this);
+
+    container.addEventListener('mousedown', this._onMouseDown);
+    window.addEventListener('mousemove', this._onMouseMove);
+    window.addEventListener('mouseup', this._onMouseUp);
+    container.addEventListener('dblclick', this._onDblClick);
+    container.addEventListener('wheel', this._onWheel, { passive: false });
+    window.addEventListener('keydown', this._onKeyDown);
+  }
+
+  setMode(mode) {
+    this.mode = mode;
+  }
+
+  _onMouseDown(e) {
+    this.lastMouseX = e.clientX;
+    this.lastMouseY = e.clientY;
+
+    if (e.ctrlKey || e.button === 1) {
+      this.isPanning = true;
+      this.panStartX = e.clientX;
+      this.panStartY = e.clientY;
+      this.container.classList.add('panning');
+      return;
+    }
+
+    if (this.mode !== 'edit') return;
+
+    const state = this.renderer.findStateAt(e.clientX, e.clientY);
+    if (state) {
+      if (this.renderer.selectedStateId && this.renderer.selectedStateId !== state.id) {
+        onTransitionCreateRequest(this.renderer.selectedStateId, state.id);
+        this.renderer.setSelectedState(null);
+        this.renderer.renderAll();
+        updateSidebar();
+        return;
+      }
+
+      this.isDragging = true;
+      this.dragStateId = state.id;
+      this.dragOffsetX = state.x - this.renderer.screenToCanvas(e.clientX, e.clientY).x;
+      this.dragOffsetY = state.y - this.renderer.screenToCanvas(e.clientX, e.clientY).y;
+      this.container.classList.add('dragging-state');
+      return;
+    }
+
+    const tid = this.renderer.findTransitionAt(e.clientX, e.clientY);
+    if (tid) {
+      showLabelEditor(tid, e.clientX, e.clientY);
+      return;
+    }
+
+    this.renderer.setSelectedState(null);
+    this.renderer.renderAll();
+    updateSidebar();
+  }
+
+  _onMouseMove(e) {
+    const dx = e.clientX - this.lastMouseX;
+    const dy = e.clientY - this.lastMouseY;
+    this.lastMouseX = e.clientX;
+    this.lastMouseY = e.clientY;
+
+    if (this.isPanning) {
+      this.renderer.panX += dx;
+      this.renderer.panY += dy;
+      this.renderer.renderAll();
+      return;
+    }
+
+    if (this.isDragging && this.dragStateId) {
+      const pt = this.renderer.screenToCanvas(e.clientX, e.clientY);
+      this.engine.moveState(this.dragStateId, pt.x + this.dragOffsetX, pt.y + this.dragOffsetY);
+      this.renderer.renderAll();
+      return;
+    }
+  }
+
+  _onMouseUp(e) {
+    if (this.isPanning) {
+      this.isPanning = false;
+      this.container.classList.remove('panning');
+      return;
+    }
+
+    if (this.isDragging) {
+      this.isDragging = false;
+      this.dragStateId = null;
+      this.container.classList.remove('dragging-state');
+      return;
+    }
+
+    if (this.mode !== 'edit') return;
+
+    const state = this.renderer.findStateAt(e.clientX, e.clientY);
+    if (state && !this.isDragging) {
+      this.renderer.setSelectedState(state.id);
+      this.renderer.renderAll();
+      updateSidebar();
+    }
+  }
+
+  _onDblClick(e) {
+    if (this.mode !== 'edit') return;
+    const state = this.renderer.findStateAt(e.clientX, e.clientY);
+    if (!state) {
+      const pt = this.renderer.screenToCanvas(e.clientX, e.clientY);
+      this.engine.addState(pt.x, pt.y);
+      this.renderer.renderAll();
+      updateSidebar();
+    }
+  }
+
+  _onWheel(e) {
+    if (e.ctrlKey) {
+      e.preventDefault();
+      this.renderer.zoom(e.deltaY, e.clientX, e.clientY);
+      this.renderer.renderAll();
+    }
+  }
+
+  _onKeyDown(e) {
+    if (e.key === 'Delete' || e.key === 'Backspace') {
+      if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
+      if (this.renderer.selectedStateId) {
+        this.engine.removeState(this.renderer.selectedStateId);
+        this.renderer.setSelectedState(null);
+        this.renderer.renderAll();
+        updateSidebar();
+      }
+    }
+    if (e.key === 'Escape') {
+      this.renderer.setSelectedState(null);
+      this.renderer.renderAll();
+      updateSidebar();
+      closeAllModals();
+      hideLabelEditor();
+    }
+  }
+}
+
+let engine, simulator, renderer, interactionHandler;
+let labelEditorTransitionId = null;
+let currentMode = 'edit';
+
+function init() {
+  engine = new AutomatonEngine();
+  simulator = new SimulatorEngine(engine);
+
+  const svg = document.getElementById('main-canvas');
+  renderer = new CanvasRenderer(svg, engine);
+  interactionHandler = new InteractionHandler(
+    document.getElementById('canvas-container'),
+    svg,
+    renderer,
+    engine
+  );
+
+  engine.subscribe(() => {
+    renderer.renderAll();
+    updateSidebar();
+    autoSave();
+  });
+
+  loadPreset('even-binary');
+  renderer.renderAll();
+  updateSidebar();
+
+  document.getElementById('btn-new').addEventListener('click', () => {
+    if (confirm('确定要清空当前自动机吗？')) {
+      engine.clear();
+      renderer.setSelectedState(null);
+      simulator.reset();
+      updateSimPanel();
+    }
+  });
+
+  document.getElementById('btn-save').addEventListener('click', () => {
+    const json = engine.exportJSON();
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${engine.name}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  });
+
+  document.getElementById('btn-load').addEventListener('click', () => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.json';
+    input.onchange = (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          engine.importJSON(reader.result);
+          simulator.reset();
+          updateSimPanel();
+          renderer.setSelectedState(null);
+        } catch (err) {
+          alert('无效的 JSON 文件：' + err.message);
+        }
+      };
+      reader.readAsText(file);
+    };
+    input.click();
+  });
+
+  document.getElementById('btn-presets').addEventListener('click', showPresetModal);
+  document.getElementById('btn-alphabet').addEventListener('click', showAlphabetModal);
+
+  document.querySelectorAll('#mode-toggle button').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('#mode-toggle button').forEach(b => b.classList.remove('btn-accent', 'active'));
+      btn.classList.add('btn-accent', 'active');
+      currentMode = btn.dataset.mode;
+      interactionHandler.setMode(currentMode);
+      renderer.setSelectedState(null);
+      renderer.renderAll();
+      updateSidebar();
+      simulator.reset();
+      updateSimPanel();
+    });
+  });
+
+  document.querySelectorAll('#sim-panel [data-sim]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('#sim-panel [data-sim]').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      const badge = document.getElementById('sim-badge');
+      if (btn.dataset.sim === 'dfa') {
+        badge.textContent = 'DFA';
+        badge.className = 'sim-mode-badge dfa';
+      } else {
+        badge.textContent = 'NFA';
+        badge.className = 'sim-mode-badge nfa';
+      }
+      simulator.reset();
+      updateSimPanel();
+    });
+  });
+
+  document.getElementById('btn-sim-start').addEventListener('click', runFullSimulation);
+  document.getElementById('btn-sim-step').addEventListener('click', stepForward);
+  document.getElementById('btn-sim-back').addEventListener('click', stepBackward);
+  document.getElementById('btn-sim-reset').addEventListener('click', resetSimulation);
+
+  document.getElementById('automaton-name').addEventListener('input', (e) => {
+    engine.name = e.target.value || '未命名自动机';
+    engine._emit();
+  });
+
+  document.getElementById('btn-set-start').addEventListener('click', () => {
+    if (renderer.selectedStateId) {
+      engine.setInitialState(renderer.selectedStateId);
+    }
+  });
+
+  document.getElementById('btn-toggle-accept').addEventListener('click', () => {
+    if (renderer.selectedStateId) {
+      engine.toggleAcceptState(renderer.selectedStateId);
+    }
+  });
+
+  document.getElementById('btn-delete-state').addEventListener('click', () => {
+    if (renderer.selectedStateId) {
+      engine.removeState(renderer.selectedStateId);
+      renderer.setSelectedState(null);
+      updateSidebar();
+    }
+  });
+
+  window.addEventListener('resize', () => renderer.renderAll());
+  autoLoad();
+}
+
+function onTransitionCreateRequest(fromId, toId) {
+  const symbol = prompt(`输入从 ${fromId} 到 ${toId} 的转移字符：`, '0');
+  if (symbol !== null && symbol.length > 0) {
+    const t = engine.addTransition(fromId, toId, symbol[0]);
+    if (!t) {
+      alert('该转移已存在！');
+    } else {
+      if (!engine.alphabet.includes(symbol[0])) {
+        engine.setAlphabet([...engine.alphabet, symbol[0]]);
+      }
+    }
+  }
+}
+
+function showLabelEditor(transitionId, x, y) {
+  const editor = document.getElementById('label-editor');
+  const input = document.getElementById('label-input');
+  const t = engine.transitions.find(tr => tr.id === transitionId);
+  if (!t) return;
+
+  labelEditorTransitionId = transitionId;
+  input.value = t.symbol;
+  editor.style.display = 'block';
+  editor.style.left = (x - 40) + 'px';
+  editor.style.top = (y - 20) + 'px';
+  input.focus();
+  input.select();
+
+  const save = () => {
+    if (input.value.length > 0) {
+      engine.updateTransitionSymbol(transitionId, input.value[0]);
+      if (!engine.alphabet.includes(input.value[0])) {
+        engine.setAlphabet([...engine.alphabet, input.value[0]]);
+      }
+    }
+    editor.style.display = 'none';
+    labelEditorTransitionId = null;
+  };
+
+  input.onkeydown = (e) => {
+    if (e.key === 'Enter') { save(); }
+    if (e.key === 'Escape') { editor.style.display = 'none'; labelEditorTransitionId = null; }
+  };
+  input.onblur = () => {
+    setTimeout(() => { editor.style.display = 'none'; labelEditorTransitionId = null; }, 150);
+  };
+}
+
+function hideLabelEditor() {
+  document.getElementById('label-editor').style.display = 'none';
+  labelEditorTransitionId = null;
+}
+
+function updateSidebar() {
+  const sid = renderer.selectedStateId;
+  const stateProps = document.getElementById('state-props');
+  const transitionsPanel = document.getElementById('transitions-panel');
+  const transitionsList = document.getElementById('transitions-list');
+  document.getElementById('automaton-name').value = engine.name;
+
+  if (sid && engine.getState(sid)) {
+    stateProps.style.display = '';
+    document.getElementById('selected-state-id').value = sid;
+    document.getElementById('btn-toggle-accept').textContent =
+      engine.getState(sid).isAccept ? '取消接受状态' : '设为接受状态';
+
+    transitionsPanel.style.display = '';
+    const ts = engine.getTransitionsForState(sid);
+    if (ts.length === 0) {
+      transitionsList.innerHTML = '<div class="empty-state">该状态无关联转移</div>';
+    } else {
+      transitionsList.innerHTML = ts.map(t => {
+        const isFrom = t.from === sid;
+        return `<div class="transition-item">
+          ${isFrom ? `${t.from} <span class="arrow">→</span> ${t.to}` : `${t.from} <span class="arrow">→</span> ${t.to}`}
+          <span style="color:var(--accent)">"${t.symbol}"</span>
+          <span class="delete-btn" data-tid="${t.id}" title="删除转移">×</span>
+        </div>`;
+      }).join('');
+      transitionsList.querySelectorAll('.delete-btn').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          engine.removeTransition(btn.dataset.tid);
+          updateSidebar();
+        });
+      });
+    }
+  } else {
+    stateProps.style.display = 'none';
+    transitionsPanel.style.display = 'none';
+  }
+}
+
+function updateSimPanel() {
+  const log = document.getElementById('sim-log');
+  const result = document.getElementById('sim-result');
+  const nfaTree = document.getElementById('nfa-tree');
+  const currentStep = simulator.getCurrentStep();
+
+  if (!currentStep) {
+    log.innerHTML = '<div style="color:var(--text-muted)">点击"开始"运行模拟...</div>';
+    result.className = 'sim-result pending';
+    result.textContent = '等待输入...';
+    nfaTree.style.display = 'none';
+    renderer.clearHighlights();
+    renderer.renderAll();
+    return;
+  }
+
+  let logHtml = '';
+  for (let i = 0; i <= simulator.stepIndex; i++) {
+    const step = simulator.stepHistory[i];
+    const isCurrent = i === simulator.stepIndex;
+    logHtml += `<div class="log-step ${isCurrent ? 'log-current' : ''}">${isCurrent ? '▶ ' : '  '}${step.description}</div>`;
+  }
+  log.innerHTML = logHtml;
+  log.scrollTop = log.scrollHeight;
+
+  if (simulator.isComplete && simulator.stepIndex === simulator.stepHistory.length - 1) {
+    result.className = 'sim-result ' + simulator.result;
+    result.textContent = simulator.result === 'accepted' ? '✓ 已接受' : '✗ 已拒绝';
+  } else {
+    result.className = 'sim-result pending';
+    result.textContent = '模拟进行中...';
+  }
+
+  renderer.setHighlights(
+    currentStep.states || [],
+    currentStep.transitionIds || (currentStep.transitionId ? [currentStep.transitionId] : [])
+  );
+
+  const isNFA = document.querySelector('#sim-panel [data-sim].active').dataset.sim === 'nfa';
+  if (isNFA && simulator.isComplete) {
+    const tree = simulator.getNfaTree();
+    if (tree && tree.length > 0) {
+      nfaTree.style.display = '';
+      let treeHtml = '<div style="font-weight:600;margin-bottom:6px;color:var(--text-secondary)">NFA 路径树：</div>';
+      tree.forEach((path, idx) => {
+        const cls = path.accepted ? 'accept' : 'reject';
+        treeHtml += `<div class="path-branch ${cls}">`;
+        if (path.path.length === 0) {
+          treeHtml += `ε → {${path.finalStates.join(',')}} ${path.accepted ? '✓' : '✗'}`;
+        } else {
+          const steps = path.path.map(p => `${p.from} ─"${p.symbol}"→ ${p.to}`).join(' → ');
+          treeHtml += `${steps} → {${path.finalStates.join(',')}} ${path.accepted ? '✓ 接受' : '✗ 拒绝'}`;
+        }
+        treeHtml += '</div>';
+      });
+      nfaTree.innerHTML = treeHtml;
+    } else {
+      nfaTree.style.display = 'none';
+    }
+  } else {
+    nfaTree.style.display = 'none';
+  }
+
+  renderer.renderAll();
+}
+
+function runFullSimulation() {
+  const input = document.getElementById('sim-input').value;
+  const errorEl = document.getElementById('sim-error');
+
+  if (!input) { errorEl.textContent = '请输入测试字符串'; errorEl.classList.add('visible'); return; }
+  errorEl.classList.remove('visible');
+
+  const validation = simulator.validateInput(input);
+  if (!validation.valid) {
+    errorEl.textContent = `字符 "${validation.char}" 不在字母表中`;
+    errorEl.classList.add('visible');
+    return;
+  }
+
+  const isDFAMode = document.querySelector('#sim-panel [data-sim].active').dataset.sim === 'dfa';
+
+  if (isDFAMode) {
+    simulator.simulateDFA(input);
+  } else {
+    simulator.simulateNFA(input);
+  }
+
+  simulator.stepIndex = simulator.stepHistory.length - 1;
+  updateSimPanel();
+}
+
+function stepForward() {
+  const input = document.getElementById('sim-input').value;
+  const errorEl = document.getElementById('sim-error');
+
+  if (!input) { errorEl.textContent = '请输入测试字符串'; errorEl.classList.add('visible'); return; }
+  errorEl.classList.remove('visible');
+
+  const validation = simulator.validateInput(input);
+  if (!validation.valid) {
+    errorEl.textContent = `字符 "${validation.char}" 不在字母表中`;
+    errorEl.classList.add('visible');
+    return;
+  }
+
+  if (simulator.stepIndex < 0) {
+    const isDFAMode = document.querySelector('#sim-panel [data-sim].active').dataset.sim === 'dfa';
+    if (isDFAMode) {
+      simulator.simulateDFA(input);
+    } else {
+      simulator.simulateNFA(input);
+    }
+  }
+
+  simulator.stepForward();
+  updateSimPanel();
+}
+
+function stepBackward() {
+  simulator.stepBackward();
+  updateSimPanel();
+}
+
+function resetSimulation() {
+  simulator.reset();
+  document.getElementById('sim-error').classList.remove('visible');
+  updateSimPanel();
+}
+
+const PRESETS = {
+  'even-binary': {
+    name: '偶数二进制数检测器',
+    alphabet: ['0', '1'],
+    states: [
+      { id: 'q0', x: 350, y: 300, isAccept: true },
+      { id: 'q1', x: 650, y: 300, isAccept: false }
+    ],
+    transitions: [
+      { id: 't0', from: 'q0', to: 'q0', symbol: '0' },
+      { id: 't1', from: 'q0', to: 'q1', symbol: '1' },
+      { id: 't2', from: 'q1', to: 'q0', symbol: '0' },
+      { id: 't3', from: 'q1', to: 'q1', symbol: '1' }
+    ],
+    initialState: 'q0'
+  },
+  'contains-01': {
+    name: '包含 "01" 子串检测器',
+    alphabet: ['0', '1'],
+    states: [
+      { id: 'q0', x: 250, y: 300, isAccept: false },
+      { id: 'q1', x: 500, y: 200, isAccept: false },
+      { id: 'q2', x: 500, y: 400, isAccept: true }
+    ],
+    transitions: [
+      { id: 't0', from: 'q0', to: 'q0', symbol: '1' },
+      { id: 't1', from: 'q0', to: 'q1', symbol: '0' },
+      { id: 't2', from: 'q1', to: 'q1', symbol: '0' },
+      { id: 't3', from: 'q1', to: 'q2', symbol: '1' },
+      { id: 't4', from: 'q2', to: 'q2', symbol: '0' },
+      { id: 't5', from: 'q2', to: 'q2', symbol: '1' }
+    ],
+    initialState: 'q0'
+  },
+  'ends-with-00': {
+    name: '结尾为 "00" 检测器',
+    alphabet: ['0', '1'],
+    states: [
+      { id: 'q0', x: 200, y: 300, isAccept: false },
+      { id: 'q1', x: 450, y: 300, isAccept: false },
+      { id: 'q2', x: 700, y: 300, isAccept: true }
+    ],
+    transitions: [
+      { id: 't0', from: 'q0', to: 'q1', symbol: '0' },
+      { id: 't1', from: 'q0', to: 'q0', symbol: '1' },
+      { id: 't2', from: 'q1', to: 'q2', symbol: '0' },
+      { id: 't3', from: 'q1', to: 'q0', symbol: '1' },
+      { id: 't4', from: 'q2', to: 'q2', symbol: '0' },
+      { id: 't5', from: 'q2', to: 'q0', symbol: '1' }
+    ],
+    initialState: 'q0'
+  },
+  'nfa-example': {
+    name: '倒数第三个字符为 0 (NFA)',
+    alphabet: ['0', '1'],
+    states: [
+      { id: 'q0', x: 250, y: 300, isAccept: false },
+      { id: 'q1', x: 450, y: 200, isAccept: false },
+      { id: 'q2', x: 450, y: 400, isAccept: false },
+      { id: 'q3', x: 650, y: 300, isAccept: true }
+    ],
+    transitions: [
+      { id: 't0', from: 'q0', to: 'q0', symbol: '0' },
+      { id: 't1', from: 'q0', to: 'q0', symbol: '1' },
+      { id: 't2', from: 'q0', to: 'q1', symbol: '0' },
+      { id: 't3', from: 'q1', to: 'q2', symbol: '0' },
+      { id: 't4', from: 'q1', to: 'q2', symbol: '1' },
+      { id: 't5', from: 'q2', to: 'q3', symbol: '0' },
+      { id: 't6', from: 'q2', to: 'q3', symbol: '1' }
+    ],
+    initialState: 'q0'
+  },
+  'a-star-b': {
+    name: 'a*b 模式匹配器',
+    alphabet: ['a', 'b'],
+    states: [
+      { id: 'q0', x: 350, y: 300, isAccept: false },
+      { id: 'q1', x: 600, y: 300, isAccept: true }
+    ],
+    transitions: [
+      { id: 't0', from: 'q0', to: 'q0', symbol: 'a' },
+      { id: 't1', from: 'q0', to: 'q1', symbol: 'b' },
+      { id: 't2', from: 'q1', to: 'q1', symbol: 'a' },
+      { id: 't3', from: 'q1', to: 'q1', symbol: 'b' }
+    ],
+    initialState: 'q0'
+  }
+};
+
+function loadPreset(key) {
+  const preset = PRESETS[key];
+  if (!preset) return;
+  engine.clear();
+  engine.name = preset.name;
+  engine.alphabet = [...preset.alphabet];
+  preset.states.forEach(s => {
+    engine.states.push({ id: s.id, x: s.x, y: s.y, isAccept: s.isAccept });
+  });
+  preset.transitions.forEach(t => {
+    engine.transitions.push({ id: t.id, from: t.from, to: t.to, symbol: t.symbol });
+  });
+  engine.initialStateId = preset.initialState;
+  engine._emit();
+  simulator.reset();
+  updateSimPanel();
+}
+
+function showPresetModal() {
+  const container = document.getElementById('modal-container');
+  const keys = Object.keys(PRESETS);
+  const cards = keys.map(k => {
+    const p = PRESETS[k];
+    return `<div class="preset-card" data-preset="${k}">
+      <h4>${p.name}</h4>
+      <p>${p.states.length} 个状态，${p.transitions.length} 条转移 | 字母表: {${p.alphabet.join(', ')}}</p>
+    </div>`;
+  }).join('');
+
+  container.innerHTML = `<div class="modal-overlay" id="preset-modal">
+    <div class="modal">
+      <div class="modal-header">
+        <h3>预设示例</h3>
+        <button class="modal-close" onclick="closeAllModals()">×</button>
+      </div>
+      <div class="modal-body">${cards}</div>
+    </div>
+  </div>`;
+
+  container.querySelectorAll('.preset-card').forEach(card => {
+    card.addEventListener('click', () => {
+      loadPreset(card.dataset.preset);
+      closeAllModals();
+    });
+  });
+
+  container.querySelector('.modal-overlay').addEventListener('click', (e) => {
+    if (e.target.classList.contains('modal-overlay')) closeAllModals();
+  });
+}
+
+function showAlphabetModal() {
+  const container = document.getElementById('modal-container');
+  const tags = engine.alphabet.map(s =>
+    `<span class="alphabet-tag">${s} <span class="remove-tag" data-symbol="${s}">×</span></span>`
+  ).join('');
+
+  container.innerHTML = `<div class="modal-overlay" id="alphabet-modal">
+    <div class="modal" style="width:420px;">
+      <div class="modal-header">
+        <h3>字母表管理</h3>
+        <button class="modal-close" onclick="closeAllModals()">×</button>
+      </div>
+      <div class="modal-body alphabet-modal-body">
+        <div class="alphabet-tags" id="alphabet-tags">${tags || '<span style="color:var(--text-muted);font-size:12px;">字母表为空</span>'}</div>
+        <div class="alphabet-input-row">
+          <input type="text" id="alphabet-new-char" maxlength="1" placeholder="添加字符...">
+          <button class="btn btn-accent btn-sm" id="alphabet-add-btn">+ 添加</button>
+        </div>
+      </div>
+    </div>
+  </div>`;
+
+  document.getElementById('alphabet-add-btn').addEventListener('click', () => {
+    const input = document.getElementById('alphabet-new-char');
+    const ch = input.value.trim();
+    if (ch && !engine.alphabet.includes(ch)) {
+      engine.setAlphabet([...engine.alphabet, ch]);
+      showAlphabetModal();
+    }
+    input.value = '';
+  });
+
+  document.getElementById('alphabet-new-char').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') document.getElementById('alphabet-add-btn').click();
+  });
+
+  container.querySelectorAll('.remove-tag').forEach(tag => {
+    tag.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const sym = tag.dataset.symbol;
+      engine.setAlphabet(engine.alphabet.filter(s => s !== sym));
+      showAlphabetModal();
+    });
+  });
+
+  container.querySelector('.modal-overlay').addEventListener('click', (e) => {
+    if (e.target.classList.contains('modal-overlay')) closeAllModals();
+  });
+}
+
+function closeAllModals() {
+  document.getElementById('modal-container').innerHTML = '';
+}
+
+function autoSave() {
+  try {
+    localStorage.setItem('automaton-simulator-data', engine.exportJSON());
+  } catch (_) {}
+}
+
+function autoLoad() {
+  try {
+    const data = localStorage.getItem('automaton-simulator-data');
+    if (data) {
+      engine.clear();
+      engine.importJSON(data);
+      engine._emit();
+    }
+  } catch (_) {}
+}
+
+document.addEventListener('DOMContentLoaded', init);
+</script>
+</body>
+</html>
