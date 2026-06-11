@@ -628,6 +628,102 @@ svg#main-canvas {
 .path-branch.reject { border-left-color: var(--error); color: var(--error); }
 .path-branch.active { border-left-color: var(--accent); color: var(--accent); }
 
+.test-cases {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+.test-case-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  background: var(--bg-primary);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 12px;
+  transition: all var(--transition);
+}
+
+.test-case-item:hover {
+  background: var(--bg-tertiary);
+}
+
+.test-case-item .tc-input {
+  flex: 1;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.test-case-item .tc-badge {
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: 8px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.test-case-item .tc-badge.accept { background: var(--accept-dim); color: var(--accept); }
+.test-case-item .tc-badge.reject { background: var(--error-dim); color: var(--error); }
+.test-case-item .tc-badge.pending { background: var(--bg-tertiary); color: var(--text-muted); }
+
+.test-case-item .tc-delete {
+  color: var(--text-muted);
+  font-size: 14px;
+  padding: 0 2px;
+  cursor: pointer;
+  flex-shrink: 0;
+  visibility: hidden;
+}
+
+.test-case-item:hover .tc-delete { visibility: visible; }
+.test-case-item .tc-delete:hover { color: var(--error); }
+
+.nfa-tree-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+
+.nfa-tree-actions {
+  display: flex;
+  gap: 4px;
+}
+
+.nfa-tree-actions .btn {
+  font-size: 10px;
+  padding: 2px 6px;
+  height: auto;
+}
+
+.path-branch .nfa-toggle {
+  cursor: pointer;
+  user-select: none;
+  margin-right: 4px;
+  color: var(--text-muted);
+  display: inline-block;
+  width: 12px;
+}
+
+.path-branch.nfa-collapsed .nfa-sub {
+  display: none;
+}
+
+.path-branch.nfa-collapsed .nfa-toggle::after {
+  content: '▶';
+}
+
+.path-branch .nfa-toggle::after {
+  content: '▼';
+}
+
 .selected-state { stroke: var(--accent) !important; stroke-width: 3px !important; }
 
 svg text {
@@ -653,6 +749,8 @@ svg text {
   </div>
   <div class="header-right">
     <button class="btn btn-icon" id="btn-new" title="新建">+</button>
+    <button class="btn btn-icon" id="btn-undo" title="撤销">↶</button>
+    <button class="btn btn-icon" id="btn-redo" title="重做">↷</button>
     <button class="btn" id="btn-load">加载</button>
     <button class="btn" id="btn-save">保存</button>
     <button class="btn" id="btn-presets">预设示例</button>
@@ -745,6 +843,15 @@ svg text {
       <div class="sim-log" id="sim-log"></div>
 
       <div class="nfa-tree" id="nfa-tree" style="display:none;"></div>
+
+      <div class="sidebar-section-title" style="margin-top:6px;">已保存测试用例</div>
+      <div class="test-cases" id="test-cases-list">
+        <div class="empty-state">暂无保存的测试用例</div>
+      </div>
+      <div style="display:flex;gap:4px;margin-top:6px;">
+        <button class="btn btn-sm" id="btn-save-test" style="flex:1;">保存当前为用例</button>
+        <button class="btn btn-sm btn-danger" id="btn-clear-tests" style="flex:1;">清空用例</button>
+      </div>
     </div>
   </div>
 </div>
@@ -756,6 +863,58 @@ svg text {
 <div id="modal-container"></div>
 
 <script>
+class UndoManager {
+  constructor(engine) {
+    this.engine = engine;
+    this._stack = [];
+    this._cursor = -1;
+    this._maxSteps = 200;
+    this._suppressSnapshot = false;
+  }
+
+  snapshot() {
+    if (this._suppressSnapshot) return;
+    const data = this.engine._serialize();
+    while (this._cursor < this._stack.length - 1) {
+      this._stack.pop();
+    }
+    this._stack.push(data);
+    while (this._stack.length > this._maxSteps) {
+      this._stack.shift();
+    }
+    this._cursor = this._stack.length - 1;
+  }
+
+  undo() {
+    if (this._cursor <= 0) return false;
+    this._cursor--;
+    this._applyCurrent();
+    return true;
+  }
+
+  redo() {
+    if (this._cursor >= this._stack.length - 1) return false;
+    this._cursor++;
+    this._applyCurrent();
+    return true;
+  }
+
+  _applyCurrent() {
+    this._suppressSnapshot = true;
+    this.engine._deserialize(this._stack[this._cursor]);
+    this._suppressSnapshot = false;
+    this.engine._emit();
+  }
+
+  canUndo() { return this._cursor > 0; }
+  canRedo() { return this._cursor < this._stack.length - 1; }
+
+  clear() {
+    this._stack = [];
+    this._cursor = -1;
+  }
+}
+
 class AutomatonEngine {
   constructor() {
     this.states = [];
@@ -764,6 +923,30 @@ class AutomatonEngine {
     this.alphabet = ['0', '1'];
     this.name = '未命名自动机';
     this._listeners = [];
+    this._undoManager = new UndoManager(this);
+  }
+
+  _snapshot() {
+    this._undoManager.snapshot();
+  }
+
+  _serialize() {
+    return JSON.stringify({
+      name: this.name,
+      alphabet: [...this.alphabet],
+      states: this.states.map(s => ({ id: s.id, x: s.x, y: s.y, isAccept: s.isAccept })),
+      transitions: this.transitions.map(t => ({ id: t.id, from: t.from, to: t.to, symbol: t.symbol })),
+      initialState: this.initialStateId
+    });
+  }
+
+  _deserialize(jsonStr) {
+    const data = JSON.parse(jsonStr);
+    this.name = data.name || '未命名自动机';
+    this.alphabet = data.alphabet || ['0', '1'];
+    this.states = data.states.map(s => ({ id: s.id, x: s.x, y: s.y, isAccept: s.isAccept }));
+    this.transitions = data.transitions.map(t => ({ id: t.id, from: t.from, to: t.to, symbol: t.symbol }));
+    this.initialStateId = data.initialState || (this.states.length > 0 ? this.states[0].id : null);
   }
 
   subscribe(fn) {
@@ -778,6 +961,7 @@ class AutomatonEngine {
   }
 
   addState(x, y) {
+    this._snapshot();
     let num = 0;
     while (this.states.find(s => s.id === `q${num}`)) num++;
     const state = { id: `q${num}`, x, y, isAccept: false };
@@ -791,6 +975,7 @@ class AutomatonEngine {
   }
 
   removeState(id) {
+    this._snapshot();
     this.states = this.states.filter(s => s.id !== id);
     this.transitions = this.transitions.filter(t => t.from !== id && t.to !== id);
     if (this.initialStateId === id) {
@@ -806,17 +991,20 @@ class AutomatonEngine {
   }
 
   setInitialState(id) {
+    this._snapshot();
     this.initialStateId = id;
     this._emit();
   }
 
   toggleAcceptState(id) {
+    this._snapshot();
     const state = this.states.find(s => s.id === id);
     if (state) { state.isAccept = !state.isAccept; }
     this._emit();
   }
 
   addTransition(fromId, toId, symbol) {
+    this._snapshot();
     const existing = this.transitions.find(t => t.from === fromId && t.to === toId && t.symbol === symbol);
     if (existing) return null;
     let num = 0;
@@ -828,17 +1016,20 @@ class AutomatonEngine {
   }
 
   removeTransition(id) {
+    this._snapshot();
     this.transitions = this.transitions.filter(t => t.id !== id);
     this._emit();
   }
 
   updateTransitionSymbol(id, symbol) {
+    this._snapshot();
     const t = this.transitions.find(t => t.id === id);
     if (t) { t.symbol = symbol; }
     this._emit();
   }
 
   setAlphabet(symbols) {
+    this._snapshot();
     this.alphabet = symbols;
     this._emit();
   }
@@ -859,33 +1050,24 @@ class AutomatonEngine {
     return this.transitions.filter(t => t.from === stateId || t.to === stateId);
   }
 
-  exportJSON() {
-    return JSON.stringify({
-      name: this.name,
-      alphabet: [...this.alphabet],
-      states: this.states.map(s => ({ id: s.id, x: s.x, y: s.y, isAccept: s.isAccept })),
-      transitions: this.transitions.map(t => ({ id: t.id, from: t.from, to: t.to, symbol: t.symbol })),
-      initialState: this.initialStateId
-    }, null, 2);
-  }
-
-  importJSON(jsonStr) {
-    const data = JSON.parse(jsonStr);
-    this.name = data.name || '未命名自动机';
-    this.alphabet = data.alphabet || ['0', '1'];
-    this.states = data.states.map(s => ({ id: s.id, x: s.x, y: s.y, isAccept: s.isAccept }));
-    this.transitions = data.transitions.map(t => ({ id: t.id, from: t.from, to: t.to, symbol: t.symbol }));
-    this.initialStateId = data.initialState || (this.states.length > 0 ? this.states[0].id : null);
-    this._emit();
-  }
-
   clear() {
+    this._snapshot();
     this.states = [];
     this.transitions = [];
     this.initialStateId = null;
     this.alphabet = ['0', '1'];
     this.name = '未命名自动机';
     this._emit();
+  }
+
+  importJSON(jsonStr) {
+    this._snapshot();
+    this._deserialize(jsonStr);
+    this._emit();
+  }
+
+  exportJSON() {
+    return this._serialize();
   }
 
   isDFA() {
@@ -989,7 +1171,7 @@ class SimulatorEngine {
 
     const allPaths = [];
     const buildTree = (stateIds, consumed, remaining, depth, path) => {
-      if (depth > 100) {
+      if (depth > 1000) {
         allPaths.push({
           path: [...path],
           finalStates: stateIds,
@@ -1572,6 +1754,7 @@ class InteractionHandler {
     if (state) {
       this._mouseDownOnStateId = state.id;
       this._mouseDownState = state;
+      this.engine._snapshot();
       this.isDragging = true;
       this.dragStateId = state.id;
       this.dragOffsetX = state.x - this.renderer.screenToCanvas(e.clientX, e.clientY).x;
@@ -1680,6 +1863,26 @@ class InteractionHandler {
   }
 
   _onKeyDown(e) {
+    if (e.ctrlKey && e.key === 'z') {
+      e.preventDefault();
+      if (engine._undoManager.undo()) {
+        renderer.renderAll();
+        updateSidebar();
+        simulator.reset();
+        updateSimPanel();
+      }
+      return;
+    }
+    if (e.ctrlKey && (e.key === 'y' || (e.key === 'z' && e.shiftKey))) {
+      e.preventDefault();
+      if (engine._undoManager.redo()) {
+        renderer.renderAll();
+        updateSidebar();
+        simulator.reset();
+        updateSimPanel();
+      }
+      return;
+    }
     if (e.key === 'Delete' || e.key === 'Backspace') {
       if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
       if (this.renderer.selectedStateId) {
@@ -1702,6 +1905,62 @@ class InteractionHandler {
 let engine, simulator, renderer, interactionHandler;
 let labelEditorTransitionId = null;
 let currentMode = 'edit';
+let savedTestCases = [];
+let nfaFilterMode = 'all';
+
+function loadTestCases() {
+  try {
+    const data = localStorage.getItem('automaton-test-cases');
+    if (data) savedTestCases = JSON.parse(data);
+  } catch (_) { savedTestCases = []; }
+}
+
+function saveTestCases() {
+  try {
+    localStorage.setItem('automaton-test-cases', JSON.stringify(savedTestCases));
+  } catch (_) {}
+}
+
+function renderTestCases() {
+  const list = document.getElementById('test-cases-list');
+  if (!savedTestCases.length) {
+    list.innerHTML = '<div class="empty-state">暂无保存的测试用例</div>';
+    return;
+  }
+  list.innerHTML = savedTestCases.map((tc, idx) => {
+    let badgeClass = 'pending';
+    let badgeText = '未测试';
+    if (tc.lastResult === 'accepted') { badgeClass = 'accept'; badgeText = '接受'; }
+    else if (tc.lastResult === 'rejected') { badgeClass = 'reject'; badgeText = '拒绝'; }
+    const display = tc.input.length > 18 ? tc.input.substring(0, 15) + '...' : tc.input;
+    return `<div class="test-case-item" data-idx="${idx}">
+      <span class="tc-input" title="${tc.input}">${display}</span>
+      <span class="tc-badge ${badgeClass}">${badgeText}</span>
+      <span class="tc-delete" data-idx="${idx}">×</span>
+    </div>`;
+  }).join('');
+
+  list.querySelectorAll('.test-case-item').forEach(item => {
+    item.addEventListener('click', (e) => {
+      if (e.target.classList.contains('tc-delete')) return;
+      const idx = parseInt(item.dataset.idx);
+      const tc = savedTestCases[idx];
+      document.getElementById('sim-input').value = tc.input;
+      runFullSimulation();
+      saveTestCases();
+    });
+  });
+
+  list.querySelectorAll('.tc-delete').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const idx = parseInt(btn.dataset.idx);
+      savedTestCases.splice(idx, 1);
+      saveTestCases();
+      renderTestCases();
+    });
+  });
+}
 
 function init() {
   engine = new AutomatonEngine();
@@ -1730,6 +1989,24 @@ function init() {
     if (confirm('确定要清空当前自动机吗？')) {
       engine.clear();
       renderer.setSelectedState(null);
+      simulator.reset();
+      updateSimPanel();
+    }
+  });
+
+  document.getElementById('btn-undo').addEventListener('click', () => {
+    if (engine._undoManager.undo()) {
+      renderer.renderAll();
+      updateSidebar();
+      simulator.reset();
+      updateSimPanel();
+    }
+  });
+
+  document.getElementById('btn-redo').addEventListener('click', () => {
+    if (engine._undoManager.redo()) {
+      renderer.renderAll();
+      updateSidebar();
       simulator.reset();
       updateSimPanel();
     }
@@ -1808,6 +2085,27 @@ function init() {
   document.getElementById('btn-sim-back').addEventListener('click', stepBackward);
   document.getElementById('btn-sim-reset').addEventListener('click', resetSimulation);
 
+  document.getElementById('btn-save-test').addEventListener('click', () => {
+    const input = document.getElementById('sim-input').value;
+    if (input.length === 0) {
+      const inputEl = document.getElementById('sim-input');
+      inputEl.value = '';
+      return;
+    }
+    if (savedTestCases.some(tc => tc.input === input)) {
+      return;
+    }
+    savedTestCases.push({ input, lastResult: null });
+    saveTestCases();
+    renderTestCases();
+  });
+
+  document.getElementById('btn-clear-tests').addEventListener('click', () => {
+    savedTestCases = [];
+    saveTestCases();
+    renderTestCases();
+  });
+
   document.getElementById('automaton-name').addEventListener('input', (e) => {
     engine.name = e.target.value || '未命名自动机';
     engine._emit();
@@ -1835,6 +2133,8 @@ function init() {
 
   window.addEventListener('resize', () => renderer.renderAll());
   autoLoad();
+  loadTestCases();
+  renderTestCases();
 }
 
 function onTransitionCreateRequest(fromId, toId) {
@@ -1973,26 +2273,56 @@ function updateSimPanel() {
     const tree = simulator.getNfaTree();
     if (tree && tree.length > 0) {
       nfaTree.style.display = '';
-      let treeHtml = '<div style="font-weight:600;margin-bottom:6px;color:var(--text-secondary)">NFA 路径树：</div>';
-      tree.forEach((path, idx) => {
+      const countAccept = tree.filter(p => p.accepted).length;
+      let treeHtml = `<div class="nfa-tree-header">
+        <div style="font-weight:600;color:var(--text-secondary)">NFA 路径树 (共 ${tree.length} 条，${countAccept} 条接受)</div>
+        <div class="nfa-tree-actions">
+          <button class="btn btn-sm ${nfaFilterMode === 'all' ? 'btn-accent active' : ''}" data-filter="all">全部</button>
+          <button class="btn btn-sm ${nfaFilterMode === 'accept' ? 'btn-accent active' : ''}" data-filter="accept">仅接受</button>
+        </div>
+      </div>`;
+
+      const filteredTree = nfaFilterMode === 'accept' ? tree.filter(p => p.accepted) : tree;
+      filteredTree.forEach((path, idx) => {
         let cls = path.accepted ? 'accept' : 'reject';
         if (path.truncated) cls = 'reject';
+
         treeHtml += `<div class="path-branch ${cls}">`;
         if (path.path.length === 0) {
+          treeHtml += `<span class="nfa-toggle" onclick="this.parentElement.classList.toggle('nfa-collapsed')"></span>`;
           treeHtml += `ε → {${path.finalStates.join(',')}} ${path.accepted ? '✓' : '✗'}`;
         } else {
-          const steps = path.path.map(p => {
-            if (p.stuck) {
-              return `<span style="color:var(--error)">${p.from} ─"${p.symbol}"→ ✗ 卡住</span>`;
-            }
-            return `${p.from} ─"${p.symbol}"→ ${p.to}`;
-          }).join(' → ');
-          const stuckNote = path.stuckAt ? ` <span style="color:var(--error)">[卡住于 "${path.stuckAt}"]</span>` : '';
-          treeHtml += `${steps} → {${path.finalStates.join(',')}} ${path.accepted ? '✓ 接受' : '✗ 拒绝'}${stuckNote}`;
+          const firstStep = path.path[0];
+          const restSteps = path.path.slice(1);
+
+          let main = `${firstStep.from} ─"${firstStep.symbol}"→ ${firstStep.to}`;
+          if (restSteps.length > 0) {
+            treeHtml += `<span class="nfa-toggle" onclick="this.parentElement.classList.toggle('nfa-collapsed')"></span>${main} → <div class="nfa-sub">`;
+            restSteps.forEach(step => {
+              if (step.stuck) {
+                treeHtml += `<div class="path-branch reject"><span style="color:var(--error)">${step.from} ─"${step.symbol}"→ ✗ 卡住</span></div>`;
+              } else {
+                treeHtml += `<div>${step.from} ─"${step.symbol}"→ ${step.to}</div>`;
+              }
+            });
+            treeHtml += `</div>`;
+            const stuckNote = path.stuckAt ? ` <span style="color:var(--error)">[卡住于 "${path.stuckAt}"]</span>` : '';
+            treeHtml += ` → {${path.finalStates.join(',')}} ${path.accepted ? '✓ 接受' : '✗ 拒绝'}${stuckNote}`;
+          } else {
+            const stuckNote = path.stuckAt ? ` <span style="color:var(--error)">[卡住于 "${path.stuckAt}"]</span>` : '';
+            treeHtml += `${main} → {${path.finalStates.join(',')}} ${path.accepted ? '✓ 接受' : '✗ 拒绝'}${stuckNote}`;
+          }
         }
         treeHtml += '</div>';
       });
+
       nfaTree.innerHTML = treeHtml;
+      nfaTree.querySelectorAll('.nfa-tree-actions button').forEach(btn => {
+        btn.addEventListener('click', () => {
+          nfaFilterMode = btn.dataset.filter;
+          updateSimPanel();
+        });
+      });
     } else {
       nfaTree.style.display = 'none';
     }
@@ -2027,6 +2357,13 @@ function runFullSimulation() {
 
   simulator.stepIndex = simulator.stepHistory.length - 1;
   updateSimPanel();
+
+  const tc = savedTestCases.find(tc => tc.input === input);
+  if (tc) {
+    tc.lastResult = simulator.result;
+    saveTestCases();
+    renderTestCases();
+  }
 }
 
 function stepForward() {
