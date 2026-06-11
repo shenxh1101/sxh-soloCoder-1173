@@ -730,6 +730,84 @@ svg text {
   user-select: none;
   -webkit-user-select: none;
 }
+
+.project-list {
+  max-height: 300px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.project-item {
+  padding: 12px;
+  background: var(--bg-primary);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  cursor: pointer;
+  transition: all var(--transition);
+}
+
+.project-item:hover {
+  border-color: var(--accent);
+  background: rgba(56,189,248,0.05);
+}
+
+.project-item-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+
+.project-item-name {
+  font-weight: 600;
+  color: var(--text-primary);
+  font-size: 14px;
+}
+
+.project-item-date {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.project-item-meta {
+  font-size: 12px;
+  color: var(--text-muted);
+  display: flex;
+  gap: 12px;
+}
+
+.project-item-actions {
+  display: flex;
+  gap: 4px;
+  margin-top: 6px;
+  justify-content: flex-end;
+}
+
+.save-modal-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.save-modal-actions .btn {
+  flex: 1;
+}
+
+.report-output pre {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+  white-space: pre-wrap;
+  word-break: break-all;
+  max-height: 350px;
+  overflow-y: auto;
+  background: var(--bg-primary);
+  padding: 10px;
+  border-radius: var(--radius);
+}
 </style>
 </head>
 <body>
@@ -751,7 +829,7 @@ svg text {
     <button class="btn btn-icon" id="btn-new" title="新建">+</button>
     <button class="btn btn-icon" id="btn-undo" title="撤销">↶</button>
     <button class="btn btn-icon" id="btn-redo" title="重做">↷</button>
-    <button class="btn" id="btn-load">加载</button>
+    <button class="btn" id="btn-projects">我的文件</button>
     <button class="btn" id="btn-save">保存</button>
     <button class="btn" id="btn-presets">预设示例</button>
     <button class="btn" id="btn-alphabet">字母表</button>
@@ -830,6 +908,7 @@ svg text {
         <button class="btn btn-sm" id="btn-sim-step">⏭ 单步</button>
         <button class="btn btn-sm" id="btn-sim-back">⏮ 后退</button>
         <button class="btn btn-sm" id="btn-sim-reset">↺ 重置</button>
+        <button class="btn btn-sm" id="btn-export-report" title="导出模拟报告">📄</button>
       </div>
 
       <div class="speed-slider">
@@ -1825,6 +1904,10 @@ class InteractionHandler {
         }
       }
 
+      if (this._hasMovedDuringDrag) {
+        this.engine._snapshot();
+      }
+
       this.dragStateId = null;
       this._hasMovedDuringDrag = false;
       return;
@@ -1908,6 +1991,8 @@ let currentMode = 'edit';
 let savedTestCases = [];
 let nfaFilterMode = 'all';
 
+let currentProjectId = null;
+
 function loadTestCases() {
   try {
     const data = localStorage.getItem('automaton-test-cases');
@@ -1962,6 +2047,336 @@ function renderTestCases() {
   });
 }
 
+function validateAutomatonJSON(data) {
+  const errors = [];
+  if (!data || typeof data !== 'object') {
+    errors.push('JSON 根结构不是对象');
+    return errors;
+  }
+  if (!Array.isArray(data.states)) errors.push('states 不是数组');
+  if (!Array.isArray(data.transitions)) errors.push('transitions 不是数组');
+  if (!Array.isArray(data.alphabet)) errors.push('alphabet 不是数组');
+
+  if (data.states) {
+    data.states.forEach((s, i) => {
+      if (!s.id) errors.push(`states[${i}]: 缺少 id`);
+      if (typeof s.x !== 'number' || typeof s.y !== 'number') errors.push(`states[${s.id || i}]: x/y 不是数字`);
+    });
+  }
+
+  if (data.transitions) {
+    data.transitions.forEach((t, i) => {
+      if (!t.from) errors.push(`transitions[${i}]: 缺少 from`);
+      if (!t.to) errors.push(`transitions[${i}]: 缺少 to`);
+      if (typeof t.symbol !== 'string') errors.push(`transitions[${t.id || i}]: symbol 不是字符串`);
+      if (data.states && !data.states.find(s => s.id === t.from)) {
+        errors.push(`transition 目标不存在: from="${t.from}"`);
+      }
+      if (data.states && !data.states.find(s => s.id === t.to)) {
+        errors.push(`transition 目标不存在: to="${t.to}"`);
+      }
+    });
+  }
+
+  if (data.initialState && data.states && !data.states.find(s => s.id === data.initialState)) {
+    errors.push(`起始状态 "${data.initialState}" 不存在于 states`);
+  }
+
+  return errors;
+}
+
+function listLocalProjects() {
+  try {
+    const data = localStorage.getItem('automaton-projects');
+    if (data) return JSON.parse(data);
+  } catch (_) {}
+  return [];
+}
+
+function saveProjectLocal(project, isNew = false) {
+  const projects = listLocalProjects();
+  if (isNew) {
+    project.id = 'proj_' + Date.now().toString(36);
+    projects.push(project);
+  } else {
+    const idx = projects.findIndex(p => p.id === project.id);
+    if (idx >= 0) projects[idx] = project;
+    else projects.push(project);
+  }
+  localStorage.setItem('automaton-projects', JSON.stringify(projects));
+  return project.id;
+}
+
+function deleteProjectLocal(id) {
+  let projects = listLocalProjects();
+  projects = projects.filter(p => p.id !== id);
+  localStorage.setItem('automaton-projects', JSON.stringify(projects));
+}
+
+function showProjectsModal() {
+  const projects = listLocalProjects();
+  const container = document.getElementById('modal-container');
+  let html = `<div class="modal-overlay" id="projects-modal">
+    <div class="modal">
+      <div class="modal-header">
+        <h3>我的自动机项目</h3>
+        <button class="modal-close" onclick="closeAllModals()">×</button>
+      </div>
+      <div class="modal-body">`;
+
+  if (projects.length === 0) {
+    html += '<div class="empty-state">暂无保存项目</div>';
+  } else {
+    html += '<div class="project-list">';
+    projects.forEach(p => {
+      const date = new Date(p.updatedAt).toLocaleString();
+      html += `<div class="project-item">
+        <div class="project-item-header">
+          <span class="project-item-name">${p.name}</span>
+        </div>
+        <div class="project-item-date">更新于 ${date}</div>
+        <div class="project-item-meta">
+          <span>${p.data.states.length} 个状态</span>
+          <span>${p.data.transitions.length} 条转移</span>
+        </div>
+        <div class="project-item-actions">
+          <button class="btn btn-sm btn-accent" data-action="open" data-id="${p.id}">打开</button>
+          <button class="btn btn-sm btn-danger" data-action="delete" data-id="${p.id}">删除</button>
+        </div>
+      </div>`;
+    });
+    html += '</div>';
+  }
+
+  html += `
+      <div class="save-modal-actions">
+        <button class="btn btn-accent" id="btn-save-current-as">保存当前为新项目</button>
+        <button class="btn" id="btn-import-file">从文件导入</button>
+      </div>
+      </div>
+    </div>
+  </div>`;
+
+  container.innerHTML = html;
+
+  container.querySelectorAll('[data-action="open"]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.id;
+      const projects = listLocalProjects();
+      const proj = projects.find(p => p.id === id);
+      if (proj) {
+        const errors = validateAutomatonJSON(proj.data);
+        if (errors.length > 0) {
+          alert('项目损坏：\n' + errors.join('\n'));
+          return;
+        }
+        engine.clear();
+        engine.importJSON(JSON.stringify(proj.data));
+        currentProjectId = id;
+        localStorage.setItem('automaton-last-project', id);
+        renderer.setSelectedState(null);
+        simulator.reset();
+        updateSimPanel();
+        closeAllModals();
+      }
+    });
+  });
+
+  container.querySelectorAll('[data-action="delete"]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.id;
+      if (confirm('确定删除该项目吗？')) {
+        deleteProjectLocal(id);
+        if (currentProjectId === id) currentProjectId = null;
+        showProjectsModal();
+      }
+    });
+  });
+
+  document.getElementById('btn-save-current-as').addEventListener('click', () => {
+    showSaveAsModal();
+  });
+
+  document.getElementById('btn-import-file').addEventListener('click', () => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.json';
+    input.onchange = (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const data = JSON.parse(reader.result);
+          const errors = validateAutomatonJSON(data);
+          if (errors.length > 0) {
+            alert('导入失败，校验不通过：\n' + errors.join('\n'));
+            return;
+          }
+          engine.clear();
+          engine.importJSON(JSON.stringify(data));
+          currentProjectId = null;
+          renderer.setSelectedState(null);
+          simulator.reset();
+          updateSimPanel();
+          closeAllModals();
+          alert('导入成功！');
+        } catch (err) {
+          alert('解析失败：' + err.message);
+        }
+      };
+      reader.readAsText(file);
+    };
+    input.click();
+  });
+
+  container.querySelector('.modal-overlay').addEventListener('click', (e) => {
+    if (e.target.classList.contains('modal-overlay')) closeAllModals();
+  });
+}
+
+function showSaveAsModal() {
+  const container = document.getElementById('modal-container');
+  container.innerHTML = `<div class="modal-overlay" id="save-as-modal">
+    <div class="modal" style="width:400px;">
+      <div class="modal-header">
+        <h3>另存为新项目</h3>
+        <button class="modal-close" onclick="closeAllModals()">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="field">
+          <label>项目名称</label>
+          <input type="text" id="save-project-name" value="${engine.name}" placeholder="输入项目名称">
+        </div>
+        <div class="save-modal-actions">
+          <button class="btn btn-accent" id="btn-do-save">保存</button>
+          <button class="btn" onclick="closeAllModals()">取消</button>
+        </div>
+      </div>
+    </div>
+  </div>`;
+
+  document.getElementById('btn-do-save').addEventListener('click', () => {
+    const name = document.getElementById('save-project-name').value.trim() || '未命名';
+    engine.name = name;
+    const project = {
+      id: null,
+      name,
+      updatedAt: Date.now(),
+      data: JSON.parse(engine.exportJSON())
+    };
+    const newId = saveProjectLocal(project, true);
+    currentProjectId = newId;
+    localStorage.setItem('automaton-last-project', newId);
+    closeAllModals();
+    alert('保存成功！');
+  });
+}
+
+function doSaveCurrent() {
+  if (!currentProjectId) {
+    showSaveAsModal();
+    return;
+  }
+  const projects = listLocalProjects();
+  const proj = projects.find(p => p.id === currentProjectId);
+  if (!proj) {
+    showSaveAsModal();
+    return;
+  }
+  proj.name = engine.name;
+  proj.updatedAt = Date.now();
+  proj.data = JSON.parse(engine.exportJSON());
+  saveProjectLocal(proj, false);
+  localStorage.setItem('automaton-last-project', currentProjectId);
+  alert('覆盖保存成功！');
+}
+
+function exportSimulationReport() {
+  const input = document.getElementById('sim-input').value;
+  const mode = document.querySelector('#sim-panel [data-sim].active').dataset.sim;
+  const result = simulator.result;
+  const steps = simulator.stepHistory;
+  const tree = simulator.getNfaTree();
+
+  let report = `自动机模拟报告
+===============
+
+自动机名称: ${engine.name}
+输入字符串: ${input || '(空串)'}
+模拟模式: ${mode === 'dfa' ? 'DFA (确定性有限自动机)' : 'NFA (非确定性有限自动机)'}
+最终结果: ${result === 'accepted' ? '✓ 已接受' : result === 'rejected' ? '✗ 已拒绝' : '⌛ 未完成'}
+
+逐步执行日志
+-----------
+`;
+
+  steps.forEach(s => {
+    report += `[${s.step}] ${s.description}\n`;
+  });
+
+  if (mode === 'nfa' && tree && tree.length > 0) {
+    const acceptedPaths = tree.filter(p => p.accepted);
+    report += `\n
+全部路径: ${tree.length} 条 | 接受路径: ${acceptedPaths.length} 条
+
+接受路径列表
+-----------
+`;
+    acceptedPaths.forEach((path, idx) => {
+      if (path.path.length === 0) {
+        report += `${idx+1}. ε → 终止于 {${path.finalStates.join(',')}} ✓\n`;
+      } else {
+        const stepsStr = path.path.map(p => `${p.from} --"${p.symbol}"--> ${p.to}`).join(' → ');
+        report += `${idx+1}. ${stepsStr} → 终止于 {${path.finalStates.join(',')}} ✓\n`;
+      }
+    });
+  }
+
+  report += `\n
+生成时间: ${new Date().toLocaleString()}
+`;
+
+  const container = document.getElementById('modal-container');
+  container.innerHTML = `<div class="modal-overlay" id="report-modal">
+    <div class="modal" style="width:700px;">
+      <div class="modal-header">
+        <h3>模拟报告</h3>
+        <button class="modal-close" onclick="closeAllModals()">×</button>
+      </div>
+      <div class="modal-body report-output">
+        <pre>${report.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</pre>
+      </div>
+      <div class="modal-footer" style="padding:12px 20px;border-top:1px solid var(--border);display:flex;gap:6px;justify-content:flex-end;">
+        <button class="btn" id="btn-copy-report">复制到剪贴板</button>
+        <button class="btn btn-accent" id="btn-download-report">下载为文本文件</button>
+      </div>
+    </div>
+  </div>`;
+
+  document.getElementById('btn-copy-report').addEventListener('click', () => {
+    navigator.clipboard.writeText(report).then(() => {
+      alert('已复制到剪贴板');
+    }).catch(() => {
+      alert('复制失败，请手动复制');
+    });
+  });
+
+  document.getElementById('btn-download-report').addEventListener('click', () => {
+    const blob = new Blob([report], { type: 'text/plain' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${engine.name}_simulation_report.txt`;
+    a.click();
+    URL.revokeObjectURL(url);
+  });
+
+  container.querySelector('.modal-overlay').addEventListener('click', (e) => {
+    if (e.target.classList.contains('modal-overlay')) closeAllModals();
+  });
+}
+
 function init() {
   engine = new AutomatonEngine();
   simulator = new SimulatorEngine(engine);
@@ -2013,37 +2428,11 @@ function init() {
   });
 
   document.getElementById('btn-save').addEventListener('click', () => {
-    const json = engine.exportJSON();
-    const blob = new Blob([json], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${engine.name}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
+    doSaveCurrent();
   });
 
-  document.getElementById('btn-load').addEventListener('click', () => {
-    const input = document.createElement('input');
-    input.type = 'file';
-    input.accept = '.json';
-    input.onchange = (e) => {
-      const file = e.target.files[0];
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = () => {
-        try {
-          engine.importJSON(reader.result);
-          simulator.reset();
-          updateSimPanel();
-          renderer.setSelectedState(null);
-        } catch (err) {
-          alert('无效的 JSON 文件：' + err.message);
-        }
-      };
-      reader.readAsText(file);
-    };
-    input.click();
+  document.getElementById('btn-projects').addEventListener('click', () => {
+    showProjectsModal();
   });
 
   document.getElementById('btn-presets').addEventListener('click', showPresetModal);
@@ -2104,6 +2493,14 @@ function init() {
     savedTestCases = [];
     saveTestCases();
     renderTestCases();
+  });
+
+  document.getElementById('btn-export-report').addEventListener('click', () => {
+    if (!simulator.isComplete) {
+      alert('请先完成模拟再导出报告');
+      return;
+    }
+    exportSimulationReport();
   });
 
   document.getElementById('automaton-name').addEventListener('input', (e) => {
@@ -2599,13 +2996,35 @@ function closeAllModals() {
 }
 
 function autoSave() {
+  if (!currentProjectId) return;
   try {
-    localStorage.setItem('automaton-simulator-data', engine.exportJSON());
+    const projects = listLocalProjects();
+    const proj = projects.find(p => p.id === currentProjectId);
+    if (proj) {
+      proj.name = engine.name;
+      proj.updatedAt = Date.now();
+      proj.data = JSON.parse(engine.exportJSON());
+      saveProjectLocal(proj, false);
+    }
   } catch (_) {}
 }
 
 function autoLoad() {
   try {
+    const lastId = localStorage.getItem('automaton-last-project');
+    if (lastId) {
+      const projects = listLocalProjects();
+      const proj = projects.find(p => p.id === lastId);
+      if (proj) {
+        const errors = validateAutomatonJSON(proj.data);
+        if (errors.length === 0) {
+          engine.clear();
+          engine.importJSON(JSON.stringify(proj.data));
+          currentProjectId = lastId;
+          return;
+        }
+      }
+    }
     const data = localStorage.getItem('automaton-simulator-data');
     if (data) {
       engine.clear();
