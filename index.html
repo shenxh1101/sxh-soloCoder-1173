@@ -1003,6 +1003,7 @@ class AutomatonEngine {
     this.name = '未命名自动机';
     this._listeners = [];
     this._undoManager = new UndoManager(this);
+    this._suppressAutoSave = false;
   }
 
   _snapshot() {
@@ -1129,8 +1130,12 @@ class AutomatonEngine {
     return this.transitions.filter(t => t.from === stateId || t.to === stateId);
   }
 
-  clear() {
-    this._snapshot();
+  clear(hard = true) {
+    if (hard) {
+      this._undoManager.clear();
+    } else {
+      this._snapshot();
+    }
     this.states = [];
     this.transitions = [];
     this.initialStateId = null;
@@ -2075,6 +2080,9 @@ function validateAutomatonJSON(data) {
       if (data.states && !data.states.find(s => s.id === t.to)) {
         errors.push(`transition 目标不存在: to="${t.to}"`);
       }
+      if (data.alphabet && t.symbol && !data.alphabet.includes(t.symbol)) {
+        errors.push(`transfer "${t.from}→${t.to}" 的字符 "${t.symbol}" 不在字母表中 (字母表: ${data.alphabet.join(',')})`);
+      }
     });
   }
 
@@ -2170,10 +2178,16 @@ function showProjectsModal() {
           alert('项目损坏：\n' + errors.join('\n'));
           return;
         }
-        engine.clear();
+        currentProjectId = null;
+        engine._undoManager.clear();
+        engine._suppressAutoSave = true;
+        engine.clear(false);
         engine.importJSON(JSON.stringify(proj.data));
+        engine._suppressAutoSave = false;
         currentProjectId = id;
         localStorage.setItem('automaton-last-project', id);
+        engine._undoManager.clear();
+        engine._snapshot();
         renderer.setSelectedState(null);
         simulator.reset();
         updateSimPanel();
@@ -2213,9 +2227,15 @@ function showProjectsModal() {
             alert('导入失败，校验不通过：\n' + errors.join('\n'));
             return;
           }
-          engine.clear();
-          engine.importJSON(JSON.stringify(data));
           currentProjectId = null;
+          engine._undoManager.clear();
+          engine._suppressAutoSave = true;
+          engine.clear(false);
+          engine.importJSON(JSON.stringify(data));
+          engine._suppressAutoSave = false;
+          currentProjectId = null;
+          engine._undoManager.clear();
+          engine._snapshot();
           renderer.setSelectedState(null);
           simulator.reset();
           updateSimPanel();
@@ -2258,6 +2278,7 @@ function showSaveAsModal() {
 
   document.getElementById('btn-do-save').addEventListener('click', () => {
     const name = document.getElementById('save-project-name').value.trim() || '未命名';
+    const prevName = engine.name;
     engine.name = name;
     const project = {
       id: null,
@@ -2265,11 +2286,10 @@ function showSaveAsModal() {
       updatedAt: Date.now(),
       data: JSON.parse(engine.exportJSON())
     };
-    const newId = saveProjectLocal(project, true);
-    currentProjectId = newId;
-    localStorage.setItem('automaton-last-project', newId);
+    saveProjectLocal(project, true);
+    engine.name = prevName;
     closeAllModals();
-    alert('保存成功！');
+    alert('保存成功！新项目已加入列表，但不影响当前正在编辑的项目。');
   });
 }
 
@@ -2399,10 +2419,16 @@ function init() {
   loadPreset('even-binary');
   renderer.renderAll();
   updateSidebar();
+  engine._undoManager.clear();
+  engine._snapshot();
 
   document.getElementById('btn-new').addEventListener('click', () => {
     if (confirm('确定要清空当前自动机吗？')) {
+      currentProjectId = null;
+      engine._suppressAutoSave = true;
       engine.clear();
+      engine._suppressAutoSave = false;
+      engine._snapshot();
       renderer.setSelectedState(null);
       simulator.reset();
       updateSimPanel();
@@ -2893,6 +2919,8 @@ const PRESETS = {
 function loadPreset(key) {
   const preset = PRESETS[key];
   if (!preset) return;
+  currentProjectId = null;
+  engine._suppressAutoSave = true;
   engine.clear();
   engine.name = preset.name;
   engine.alphabet = [...preset.alphabet];
@@ -2903,6 +2931,7 @@ function loadPreset(key) {
     engine.transitions.push({ id: t.id, from: t.from, to: t.to, symbol: t.symbol });
   });
   engine.initialStateId = preset.initialState;
+  engine._suppressAutoSave = false;
   engine._emit();
   simulator.reset();
   updateSimPanel();
@@ -2997,6 +3026,7 @@ function closeAllModals() {
 
 function autoSave() {
   if (!currentProjectId) return;
+  if (engine._suppressAutoSave) return;
   try {
     const projects = listLocalProjects();
     const proj = projects.find(p => p.id === currentProjectId);
@@ -3021,6 +3051,8 @@ function autoLoad() {
           engine.clear();
           engine.importJSON(JSON.stringify(proj.data));
           currentProjectId = lastId;
+          engine._undoManager.clear();
+          engine._snapshot();
           return;
         }
       }
